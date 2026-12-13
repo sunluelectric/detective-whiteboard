@@ -5,7 +5,7 @@ ignoring case. Passwords are stored only as scrypt hashes.
 sessions {_id: random token, user, expires}: a logged-in browser; MongoDB deletes expired ones.
 projects {_id, name, owner, members}: a user sees the projects they own or are a member of.
 app_state {_id: user, last_whiteboard}: each user's last opened whiteboard.
-whiteboards {_id, project_id, name, version, chat}; its cards and links are documents in cards and links
+whiteboards {_id, project_id, name, order, version, chat}: order is the place in the project's list; its cards and links are documents in cards and links
 with its whiteboard_id, the ID the browser gave them and their order.
 """
 
@@ -16,7 +16,7 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from pymongo import ASCENDING, MongoClient, ReplaceOne
+from pymongo import ASCENDING, DESCENDING, MongoClient, ReplaceOne, UpdateOne
 from pymongo.errors import DuplicateKeyError
 
 DATABASE = "detective_whiteboard"
@@ -108,19 +108,21 @@ class Storage:
     # ---------- Projects ----------
 
     def list(self, user) -> dict:
-        """Every project of the user with its whiteboards, both sorted by name, and the last whiteboard."""
+        """Every project of the user, sorted by name, with its whiteboards in their order, and the last whiteboard.
+
+        Whiteboards without an order, from before there was one, come first, by name.
+        """
         projects = list(self.db.projects.find(self.visible(user), {"name": 1}))
-        boards = self.db.whiteboards.find({"project_id": {"$in": [p["_id"] for p in projects]}}, {"name": 1, "project_id": 1})
+        boards = self.db.whiteboards.find({"project_id": {"$in": [p["_id"] for p in projects]}}, {"name": 1, "project_id": 1, "order": 1})
         by_project = {p["_id"]: [] for p in projects}
-        for board in boards:
+        for board in sorted(boards, key=lambda b: (b.get("order", -1), b["name"].lower())):
             by_project[board["project_id"]].append({"id": board["_id"], "name": board["name"]})
-        by_name = lambda item: item["name"].lower()
         state = self.db.app_state.find_one({"_id": user}) or {}
         last = self.db.whiteboards.find_one({"_id": state.get("last_whiteboard"), "project_id": {"$in": list(by_project)}})
         return {
             "projects": sorted(
-                ({"id": p["_id"], "name": p["name"], "boards": sorted(by_project[p["_id"]], key=by_name)} for p in projects),
-                key=by_name,
+                ({"id": p["_id"], "name": p["name"], "boards": by_project[p["_id"]]} for p in projects),
+                key=lambda p: p["name"].lower(),
             ),
             "last": {"project": last["project_id"], "board": last["_id"]} if last else None,
         }
@@ -149,6 +151,15 @@ class Storage:
 
         self.transaction(work)
 
+    def order_boards(self, user, project_id, board_ids) -> None:
+        """Puts the project's whiteboards in the order of the IDs; IDs that are not in the project are ignored."""
+        self.project(user, project_id)
+        if not isinstance(board_ids, list) or not board_ids:
+            raise StorageError(400, "The request needs the list of whiteboards.")
+        self.db.whiteboards.bulk_write(
+            [UpdateOne({"_id": board_id, "project_id": project_id}, {"$set": {"order": i}}) for i, board_id in enumerate(board_ids)]
+        )
+
     def project_contents(self, user, project_id) -> dict:
         """What the browser searches in each whiteboard of the project: {"boards": {id: {"cards", "links"}}}."""
         self.project(user, project_id)
@@ -173,7 +184,8 @@ class Storage:
         }
 
     def create(self, user, project_id, data: dict, overwrite: bool) -> str:
-        """A new whiteboard in the project from its JSON. With overwrite, one with the same name is replaced."""
+        """A new whiteboard at the end of the project from its JSON. With overwrite, one with the same name is
+        replaced and keeps its place."""
         name = check_name(data.get("name"))
 
         def work(session):
@@ -181,10 +193,16 @@ class Storage:
             existing = self.db.whiteboards.find_one({"project_id": project_id, "name": name}, session=session)
             if existing and not overwrite:
                 raise StorageError(409, f'A whiteboard named "{name}" already exists in this project.')
-            board_id = existing["_id"] if existing else new_id()
-            self.db.whiteboards.replace_one(
-                {"_id": board_id}, {"project_id": project_id, "name": name, **contents(data)}, upsert=True, session=session
-            )
+            if existing:
+                board_id = existing["_id"]
+                self.db.whiteboards.update_one({"_id": board_id}, {"$set": contents(data)}, session=session)
+            else:
+                board_id = new_id()
+                last = self.db.whiteboards.find_one({"project_id": project_id}, sort=[("order", DESCENDING)], session=session) or {}
+                self.db.whiteboards.insert_one(
+                    {"_id": board_id, "project_id": project_id, "name": name, "order": last.get("order", -1) + 1, **contents(data)},
+                    session=session,
+                )
             self.write_items(board_id, data, session)
             return board_id
 

@@ -329,6 +329,6 @@ Branch `users-and-container`.
 
 Branch `users-and-container`.
 
-- [ ] Storage: an `order` on whiteboards, set by `PUT /api/projects/<id>/order` `{boards: [id]}`. Whiteboards without one come first, by name, so existing data needs no conversion; new ones go to the bottom.
-- [ ] Sidebar: drag a whiteboard row up or down within its project, with a line where it will land. A click still opens it. No dragging into another project.
-- [ ] Check the API and the UI in headless Chrome; update `README.md` and `CLAUDE.md`.
+- [x] Storage: an `order` on whiteboards, set by `PUT /api/projects/<id>/order` `{boards: [id]}`. Whiteboards without one come first, by name, so existing data needs no conversion; new ones go to the bottom.
+- [x] Sidebar: drag a whiteboard row up or down within its project, with a line where it will land. A click still opens it. No dragging into another project.
+- [x] Check the API and the UI in headless Chrome; update `README.md` and `CLAUDE.md`.

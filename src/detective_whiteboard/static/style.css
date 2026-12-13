@@ -49,6 +49,9 @@ button { cursor: pointer; }
 .board-row { padding-left: 26px; }
 .board-row.open { background: #fffef9; box-shadow: inset 3px 0 #1e6fd9; }
 .project-row:hover, .board-row:hover { background: #f7f3e8; }
+.board-row.dragged { opacity: 0.5; }
+.board-row.drop-before { box-shadow: inset 0 2px #1e6fd9; }
+.board-row.drop-after { box-shadow: inset 0 -2px #1e6fd9; }
 .twisty { width: 12px; color: #776; }
 .row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-actions { display: none; gap: 1px; }

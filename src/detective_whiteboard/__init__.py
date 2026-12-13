@@ -221,6 +221,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             ("POST", r"/api/projects", lambda: {"id": storage.create_project(user, body.get("name"))}),
             ("POST", r"/api/projects/(\w+)/rename", lambda p: storage.rename_project(user, p, body.get("name"))),
             ("DELETE", r"/api/projects/(\w+)", lambda p: storage.delete_project(user, p)),
+            ("PUT", r"/api/projects/(\w+)/order", lambda p: storage.order_boards(user, p, body.get("boards"))),
             ("GET", r"/api/projects/(\w+)/contents", lambda p: storage.project_contents(user, p)),
             ("POST", r"/api/projects/(\w+)/boards", lambda p: {"id": storage.create(user, p, body, query.get("overwrite") == ["true"])}),
             ("GET", r"/api/boards/(\w+)", lambda b: storage.read(user, b)),

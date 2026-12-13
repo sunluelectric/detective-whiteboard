@@ -36,6 +36,7 @@ Whiteboard storage:
 - The server manages the whiteboards in MongoDB. A whiteboard name must not contain `/ \ : * ? " < > |`, since Export uses it as the file name. A whiteboard is stored and exported with all its information, including the cards created, the properties of the cards, the links, and the locations of the cards.
 - Changes to the open whiteboard are saved automatically, about one second after the last change and when the user switches whiteboards or leaves the page. There is no save button; the toolbar shows the save status.
 - Whiteboards belong to projects. A sidebar lists the projects with their whiteboards; the user creates, renames and deletes projects (with their whiteboards), and creates, opens, renames and deletes whiteboards in them. Project names are unique, whiteboard names unique within a project.
+- The user changes the order of the whiteboards in a project by dragging them in the sidebar; new ones go to the bottom.
 - Creating a whiteboard stores it at once. The user can save the open one as a copy under a new name, in the same or another project.
 - The last opened whiteboard is kept per user and opens on startup.
 - The search box searches the open whiteboard by default; a switch extends it to the whole project, with a list of the matches. Clicking a match opens its whiteboard and moves the view to it.

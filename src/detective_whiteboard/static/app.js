@@ -573,6 +573,65 @@ function rowButton(text, title, action) {
   });
 }
 
+// Dragging a whiteboard row moves the whiteboard within its project. A line shows where it will land. A press
+// that hardly moves stays a click, which opens the whiteboard.
+const DRAG_START = 4;
+let rowDragged = false; // the click that follows a drag is ignored
+
+function startRowDrag(event, project, id) {
+  if (event.button !== 0 || event.target.closest("button")) return;
+  const row = event.currentTarget;
+  const rows = [...row.parentElement.querySelectorAll(".board-row")];
+  let next = null; // the row it lands before; undefined at the end
+  rowDragged = false;
+  dragging = true; // puts off redrawing the rows, which would lose the drag or the click
+  document.activeElement.blur(); // as on a normal press, which followPointer prevents; saves a link message
+  followPointer(
+    event,
+    (dx, dy, e) => {
+      if (!rowDragged && Math.abs(dy) < DRAG_START) return;
+      rowDragged = true;
+      row.classList.add("dragged");
+      next = rows.find((other) => {
+        const rect = other.getBoundingClientRect();
+        return e.clientY < rect.top + rect.height / 2;
+      });
+      for (const other of rows) other.classList.toggle("drop-before", other === next);
+      rows.at(-1).classList.toggle("drop-after", !next);
+    },
+    () => {
+      dragging = false;
+      if (rowDragged) moveBoard(project, id, next?.dataset.id);
+      // After the click event that follows the release.
+      setTimeout(() => {
+        rowDragged = false;
+        if (renderPending) render();
+      });
+    },
+  );
+}
+
+// Moves a whiteboard before another one of its project, or to the end.
+async function moveBoard(project, id, beforeId) {
+  const boards = findProject(project)?.boards ?? [];
+  const before = boards.map((b) => b.id);
+  const moved = boards.find((b) => b.id === id);
+  if (moved && id !== beforeId) {
+    boards.splice(boards.indexOf(moved), 1);
+    const index = boards.findIndex((b) => b.id === beforeId);
+    boards.splice(index < 0 ? boards.length : index, 0, moved);
+  }
+  render();
+  const ids = boards.map((b) => b.id);
+  if (ids.join() === before.join()) return;
+  try {
+    await send("PUT", `${projectUrl(project)}/order`, { boards: ids });
+  } catch (err) {
+    showMessage("Move failed", err.message);
+    await refreshProjects();
+  }
+}
+
 function renderSidebar() {
   const rows = projects.map((project) => {
     const open = expanded.has(project.id);
@@ -594,7 +653,13 @@ function renderSidebar() {
     const boards = project.boards.map((b) =>
       el(
         "div",
-        { class: "board-row" + (b.id === boardId ? " open" : ""), title: b.name, onclick: () => openSaved(project.id, b.id) },
+        {
+          class: "board-row" + (b.id === boardId ? " open" : ""),
+          title: b.name,
+          "data-id": b.id,
+          onpointerdown: (event) => startRowDrag(event, project.id, b.id),
+          onclick: () => rowDragged || openSaved(project.id, b.id),
+        },
         el("span", { class: "row-name" }, b.name),
         el(
           "span",

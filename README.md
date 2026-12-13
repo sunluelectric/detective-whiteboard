@@ -111,7 +111,7 @@ Database `detective_whiteboard` (`storage.py`, the only code that talks to the d
 - `sessions`: `{_id: token, user, expires}`, with a TTL index on `expires`.
 - `projects`: `{_id, name, owner, members}`, unique by owner and name, so two users may have projects of the same name; sharing will add user IDs to `members`.
 - `app_state`: `{_id: user, last_whiteboard}`, the ID of each user's last opened whiteboard.
-- `whiteboards`: `{_id, project_id, name, version, chat}`, unique by project and name.
+- `whiteboards`: `{_id, project_id, name, order, version, chat}`, unique by project and name. `order` is the place in the project; whiteboards from before it existed have none and come first, by name.
 - `cards`: the cards of the file format plus `whiteboard_id` and `order` (their position in the list), unique by whiteboard and card ID.
 - `links`: the links of the file format plus `whiteboard_id` and `order`, unique by whiteboard and link ID, and indexed by the card at each end.
 
@@ -119,10 +119,11 @@ The browser still sends the whole whiteboard with every save. A save replaces th
 
 The API refers to projects and whiteboards by ID, so a rename never breaks a request on its way:
 
-- `GET /api/projects`: `{"projects": [{"id", "name", "boards": [{"id", "name"}]}], "last": {"project", "board"} or null}`, sorted by name.
+- `GET /api/projects`: `{"projects": [{"id", "name", "boards": [{"id", "name"}]}], "last": {"project", "board"} or null}`, projects sorted by name and whiteboards in their order.
 - `POST /api/projects` with `{"name"}`: creates a project, returns `{"id"}`; 409 if the name is taken.
 - `POST /api/projects/<id>/rename` with `{"name"}`; `DELETE /api/projects/<id>` deletes it with its whiteboards, cards and links in one transaction.
 - `POST /api/projects/<id>/boards`: creates a whiteboard from its JSON, returns `{"id"}`; 409 if the name is taken in the project. With `?overwrite=true` a whiteboard of that name is replaced instead (Import).
+- `PUT /api/projects/<id>/order` with `{"boards": [id]}`: puts the whiteboards in this order.
 - `GET /api/projects/<id>/contents`: `{"boards": {id: {"cards", "links"}}}`, what the project search needs of every whiteboard; pictures, positions and chats are left out.
 - `GET /api/boards/<id>`: the whiteboard JSON. `PUT /api/boards/<id>`: saves it; the name in the body is ignored, and a deleted whiteboard is not brought back (404). `DELETE /api/boards/<id>` deletes it.
 - `POST /api/boards/<id>/rename` with `{"name"}`; 409 if the name is taken in the project.
@@ -188,11 +189,12 @@ A whiteboard is imported and exported as one self-contained JSON file named `<wh
 
 ### Projects and whiteboards
 
-- The sidebar on the left lists the projects, each with its whiteboards nested under it, sorted by name. Clicking a project expands or collapses it; clicking a whiteboard opens it. The open whiteboard is highlighted and its project name shown in blue. The `<` button collapses the sidebar to a narrow strip, and `>` brings it back.
+- The sidebar on the left lists the projects, sorted by name, each with its whiteboards nested under it. Clicking a project expands or collapses it; clicking a whiteboard opens it. The open whiteboard is highlighted and its project name shown in blue. The `<` button collapses the sidebar to a narrow strip, and `>` brings it back.
 - Project names are unique, and whiteboard names are unique within a project; both follow the same rules. A name that is taken or not allowed is reported and asked again.
 - Sidebar header: + creates a project.
 - Project row (buttons on hover): + creates a whiteboard in the project and opens it, the arrow imports one into the project, the pencil renames the project, and x deletes it with all its whiteboards after a confirmation that says how many go with it.
 - Whiteboard row (buttons on hover), for any whiteboard, open or not: Save As (two squares), Export (down arrow), the pencil renames it, and x deletes it after a confirmation. Deleting the open whiteboard closes it.
+- Dragging a whiteboard row moves the whiteboard up or down within its project; a line shows where it will land. New, imported and copied whiteboards go to the bottom; an overwritten or renamed one keeps its place. A whiteboard cannot be dragged into another project (Save As copies it there).
 - Every project and whiteboard action is on its row in the sidebar; the buttons have tooltips. The toolbar only has Create Card and zoom, and shows `project / whiteboard` and the save status.
 - Without projects the board asks for one to be created; with projects but no open whiteboard it points to the sidebar.
 - Auto-save: the open whiteboard is saved about one second after the last change (card drags, resizes and the assistant's changes included), and at once before another whiteboard is opened and when the page is hidden or left. Leaving the page while changes are on their way asks for confirmation. Next to the whiteboard name the toolbar shows Saving..., Saved or Save failed (with the reason as a tooltip); a failed save is retried every five seconds. If the latest changes could not be saved, opening another whiteboard asks first.
