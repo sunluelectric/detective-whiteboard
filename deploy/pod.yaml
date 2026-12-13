@@ -1,0 +1,55 @@
+# The app and MongoDB in one pod: podman kube play deploy/pod.yaml (from the project folder, after
+# podman build -t detective-whiteboard .); stop with podman kube down deploy/pod.yaml.
+# The containers share localhost; only the app's port is published, so MongoDB is not reachable from outside.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: detective-whiteboard
+  annotations:
+    # Runs both as the user, so the files in data/mongo belong to the user, as with uv run.
+    io.podman.annotations.userns: keep-id
+spec:
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: mongo
+      image: docker.io/library/mongo:8.0
+      args: ["--replSet", "rs0", "--bind_ip", "127.0.0.1"]
+      volumeMounts:
+        - name: mongo-data
+          mountPath: /data/db
+        # The image declares this volume too; an emptyDir is removed with the pod.
+        - name: mongo-config
+          mountPath: /data/configdb
+    - name: app
+      image: localhost/detective-whiteboard:latest
+      # Unconfined by SELinux, as with uv run, so it can read .env and card_template.json without relabeling
+      # them. Podman relabels data/mongo for the mongo container, which stays confined.
+      securityContext:
+        seLinuxOptions:
+          type: spc_t
+      ports:
+        - containerPort: 8000
+          hostPort: 8000
+          hostIP: 127.0.0.1
+      volumeMounts:
+        - name: env
+          mountPath: /app/.env
+          readOnly: true
+        - name: templates
+          mountPath: /app/card_template.json
+          readOnly: true
+  volumes:
+    - name: mongo-config
+      emptyDir: {}
+    - name: mongo-data
+      hostPath:
+        path: ./data/mongo
+        type: DirectoryOrCreate
+    - name: env
+      hostPath:
+        path: ./.env
+        type: FileOrCreate
+    - name: templates
+      hostPath:
+        path: ./card_template.json
+        type: File

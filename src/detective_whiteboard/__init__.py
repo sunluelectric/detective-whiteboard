@@ -18,7 +18,7 @@ import certifi
 from dotenv import find_dotenv, load_dotenv
 from pymongo.errors import PyMongoError
 
-from .container import ContainerError, MongoContainer
+from .container import ContainerError, MongoContainer, connect
 from .storage import SESSION_DAYS, Storage, StorageError
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -244,20 +244,25 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 allows LAN access")
     parser.add_argument("--port", type=int, default=8000, help="port to listen on (default 8000)")
     parser.add_argument("--db-port", type=int, default=DEFAULT_DB_PORT, help=f"local port for MongoDB (default {DEFAULT_DB_PORT})")
+    parser.add_argument("--mongo-url", default=os.environ.get("MONGO_URL"), help="use the MongoDB at this URL instead of starting one (or MONGO_URL)")
+    parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    load_dotenv(find_dotenv(usecwd=True))
     args = parser.parse_args()
 
-    load_dotenv(find_dotenv(usecwd=True))
-    database = MongoContainer(MONGO_DIR, args.db_port)
+    # Without a URL the app runs MongoDB itself; with one (the container setup) it only connects.
+    database = None if args.mongo_url else MongoContainer(MONGO_DIR, args.db_port)
     try:
-        Handler.storage = Storage(database.start())
+        Handler.storage = Storage(connect(args.mongo_url) if args.mongo_url else database.start())
     except (ContainerError, PyMongoError) as err:
-        database.stop()
+        if database:
+            database.stop()
         raise SystemExit(f"Could not start MongoDB: {err}")
     server = http.server.ThreadingHTTPServer((args.host, args.port), Handler)
     host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
     url = f"http://{host}:{args.port}/"
     print(f"Detective Whiteboard running at {url} (Ctrl+C to stop)", flush=True)
-    print(f"Whiteboards are stored in MongoDB ({database.name}, files in {MONGO_DIR})", flush=True)
+    where = f"{database.name}, files in {MONGO_DIR}" if database else args.mongo_url
+    print(f"Whiteboards are stored in MongoDB ({where})", flush=True)
     if args.host == "0.0.0.0":
         print(f"From other machines on the LAN: http://{lan_address()}:{args.port}/", flush=True)
     if os.environ.get("OPENAI_API_KEY"):
@@ -265,7 +270,8 @@ def main() -> None:
         print(f"Assistant models: {', '.join(choices['models'])} (default {choices['default']})", flush=True)
     else:
         print("Assistant disabled: OPENAI_API_KEY is not set in .env", flush=True)
-    threading.Timer(0.5, webbrowser.open, args=(url,)).start()
+    if not args.no_browser:
+        threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     # Closing the terminal or `kill` stop the app like Ctrl+C, so MongoDB is stopped too.
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, stop_on_signal)
@@ -275,4 +281,5 @@ def main() -> None:
         pass
     finally:
         server.server_close()
-        database.stop()
+        if database:
+            database.stop()

@@ -310,7 +310,8 @@ Branch `users-and-container`. Users sign up and log in; each sees only their own
 
 Branch `users-and-container`. The app and MongoDB run as two containers in one Podman pod. `uv run detective-whiteboard` stays for development; both use `data/mongo`, and MongoDB's lock keeps them from running at the same time.
 
-- [ ] Options `--mongo-url` (or `MONGO_URL`): connect to that MongoDB instead of starting one; `--no-browser`. The replica set setup is shared by both modes.
-- [ ] `Containerfile`: `python:3.12-slim` with `uv`; installs from `pyproject.toml` and `uv.lock` (`uv sync --locked --no-dev`) and the code in `src/`.
-- [ ] `deploy/pod.yaml` for `podman kube play`: containers `app` and `mongo`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB is reachable inside the pod only. `.env` and `card_template.json` are mounted read-only, `data/mongo` for the database.
-- [ ] Check the build and the pod against a test port and data folder; update `README.md` and `CLAUDE.md`.
+- [x] Options `--mongo-url` (or `MONGO_URL`): connect to that MongoDB instead of starting one; `--no-browser`. The replica set setup is shared by both modes.
+- [x] `Containerfile`: `python:3.12-slim` with `uv`; installs from `pyproject.toml` and `uv.lock` (`uv sync --locked --no-dev`) and the code in `src/`.
+- [x] `deploy/pod.yaml` for `podman kube play`: containers `app` and `mongo`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB is reachable inside the pod only. `.env` and `card_template.json` are mounted read-only, `data/mongo` for the database. The app container runs unconfined by SELinux (`spc_t`) so the two files need no relabeling; Podman relabels `data/mongo` for MongoDB. An `emptyDir` takes the image's `/data/configdb` volume, so none is left behind.
+- [x] `uv run` refuses to start while another container uses `data/mongo`: its `:Z` relabeling would cut the pod's MongoDB off (found in testing).
+- [x] Check the build and the pod against a test port and data folder; update `README.md` and `CLAUDE.md`.

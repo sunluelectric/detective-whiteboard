@@ -23,13 +23,31 @@ Options:
 
 - `--port N` sets the port (default 8000).
 - `--db-port N` sets the local port of MongoDB (default 27018, so it does not clash with a MongoDB installed on the machine).
+- `--mongo-url URL` (or `MONGO_URL`) uses the MongoDB at that URL instead of starting one. Used by the container setup.
+- `--no-browser` does not open the browser.
 - `--host 0.0.0.0` allows access from other machines on the LAN at `http://<server IP>:<port>/`. The port may need to be opened in the firewall (for example `sudo firewall-cmd --add-port=8000/tcp`). Anyone who can reach the server can sign up and use the assistant with your API key. There is no HTTPS, so passwords cross the network unencrypted. Other web pages open in the browser cannot: the API only accepts changes as JSON requests whose `Origin`, when sent, matches the server. Browsers only offer the save dialog on `localhost` or HTTPS, so on a LAN address Export downloads the file instead.
+
+### Container setup
+
+`uv run detective-whiteboard` is for development. The app can also run in a container next to MongoDB, both in one Podman pod (`deploy/pod.yaml`). From the project folder:
+
+```
+podman build -t detective-whiteboard .
+podman kube play deploy/pod.yaml
+podman kube down deploy/pod.yaml
+```
+
+- `Containerfile` installs the app from `pyproject.toml`, `uv.lock` and `src/` with `uv sync --locked --no-dev`, so the image runs the same code and dependency versions as development. Rebuild the image after a code change; `.containerignore` keeps `data/`, `.env`, `.venv/` and `.git/` out of it.
+- The pod has the containers `app` and `mongo`, which share `localhost`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB cannot be reached from outside the pod. To change the port or allow LAN access, edit `hostPort` and `hostIP`. The app's own startup message shows the port inside the container.
+- The paths in `deploy/pod.yaml` are relative to the folder `podman kube play` runs in. `.env` and `card_template.json` are mounted read-only into the app, which reads them as in development (an empty `.env` is created if there is none). The database is in `data/mongo`, the same folder as in development. Both containers run as the user (`keep-id`), so the files stay the user's.
+- SELinux: Podman relabels `data/mongo` for the `mongo` container. The `app` container runs unconfined by SELinux (`spc_t`), like the app under `uv run`, so `.env` and `card_template.json` keep their labels.
+- Development and the pod must not run at the same time on `data/mongo`. `uv run` refuses to start while another container uses the folder; started the other way round, the pod's MongoDB cannot lock the folder and keeps restarting.
 
 ## Architecture
 
 The application is a single-page web app served by a minimal Python server.
 
-- Backend: `src/detective_whiteboard/__init__.py`, with `container.py` (the MongoDB container) and `storage.py` (whiteboards in MongoDB). `main()` loads `.env` (`python-dotenv`), starts MongoDB, serves the `static/` directory (on `127.0.0.1` by default, with `Cache-Control: no-cache` so the browser picks up updated files) using the standard library `http.server` and opens the browser. Every API request except signing up and logging in needs a logged-in user (see Users). `GET /api/models` returns the selectable models and the default. `GET /api/templates` reads `card_template.json` (see Card Templates) on every request and returns `{"templates": {...}}`, with an `error` and no templates when the file is broken. `POST /api/chat` forwards `instructions`, `input` and `tools` to the OpenAI Responses API with the API key added, using the requested `model` (which must be in the list) or the default, so the key never reaches the browser. It accepts only `Content-Type: application/json` and rejects requests whose `Origin` does not match the `Host`, so other web pages cannot use the key. OpenAI's certificate is checked against the CA bundle from `certifi`, since Python from python.org has none of its own. It sets `store: false`, so nothing is kept at OpenAI, and asks for encrypted reasoning, which the browser sends back with the next request. Errors come back as `{"error": {"message": ...}}`. The storage endpoints are listed under Storage.
+- Backend: `src/detective_whiteboard/__init__.py`, with `container.py` (the MongoDB container) and `storage.py` (whiteboards in MongoDB). `main()` loads `.env` (`python-dotenv`), starts MongoDB (or connects to `--mongo-url`), serves the `static/` directory (on `127.0.0.1` by default, with `Cache-Control: no-cache` so the browser picks up updated files) using the standard library `http.server` and opens the browser (unless `--no-browser`). Every API request except signing up and logging in needs a logged-in user (see Users). `GET /api/models` returns the selectable models and the default. `GET /api/templates` reads `card_template.json` (see Card Templates) on every request and returns `{"templates": {...}}`, with an `error` and no templates when the file is broken. `POST /api/chat` forwards `instructions`, `input` and `tools` to the OpenAI Responses API with the API key added, using the requested `model` (which must be in the list) or the default, so the key never reaches the browser. It accepts only `Content-Type: application/json` and rejects requests whose `Origin` does not match the `Host`, so other web pages cannot use the key. OpenAI's certificate is checked against the CA bundle from `certifi`, since Python from python.org has none of its own. It sets `store: false`, so nothing is kept at OpenAI, and asks for encrypted reasoning, which the browser sends back with the next request. Errors come back as `{"error": {"message": ...}}`. The storage endpoints are listed under Storage.
 - Frontend: `src/detective_whiteboard/static/` with `index.html`, `style.css`, `ops.js`, `assistant.js` and `app.js`. Plain HTML, CSS and JavaScript, with no framework or build step.
 
 The server stores the whiteboards (see Storage). The open whiteboard is held in the browser, which sends it to the server after every change; the browser also runs the assistant's chat loop and its tools. A future database backend would change the storage functions in the server without changing the data model or the API.
@@ -81,9 +99,10 @@ Anyone who reaches the app can sign up with a user name and a password, and then
 
 The whiteboards are stored in MongoDB, which the app runs in a Podman container (`container.py`):
 
-- Image `docker.io/library/mongo:8.0`, container `detective-whiteboard-mongo-<db port>`. Every start runs a new container (`--rm`) on the same data, and stopping the app stops it. A container of that name that is still running (for example after a crash) is reused if it uses the same data folder; otherwise the app refuses to start.
+- Image `docker.io/library/mongo:8.0`, container `detective-whiteboard-mongo-<db port>`. Every start runs a new container (`--rm`) on the same data, and stopping the app stops it. A container of that name that is still running (for example after a crash) is reused if it uses the same data folder; otherwise the app refuses to start. It also refuses while another container, such as the pod's `mongo`, uses the data folder, since relabeling the folder would cut that one off.
 - The data folder `data/mongo` is mounted with `:Z` for SELinux and `--userns=keep-id`, so the files belong to the user. MongoDB listens on `127.0.0.1:<db port>` only and has no authentication for now; only the app uses it.
 - MongoDB runs as a single-node replica set (`rs0`, set up on the first start), which it needs for transactions. The client connects with `directConnection=true`.
+- `connect()` waits until MongoDB is ready and sets up the replica set on its first start, for both `uv run` and the pod.
 - To back up the data, stop the app and copy `data/mongo`, or export the whiteboards.
 
 Database `detective_whiteboard` (`storage.py`, the only code that talks to the database). The storage functions take the logged-in user's ID. A user sees the projects they own or are a member of (members are not used yet). A new database has no users and no projects.

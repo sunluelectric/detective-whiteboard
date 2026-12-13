@@ -12,7 +12,8 @@ This project is jointly developed by human developer and vibe coding agent.
 
 - First version implemented as described in `README.md`: `src/detective_whiteboard/__init__.py` (static server, `/api/chat` proxy to OpenAI), `container.py` (MongoDB in a Podman container, data in `./data/mongo`) and `storage.py` (users, sessions and whiteboards in MongoDB) and `src/detective_whiteboard/static/` (`index.html`, `style.css`, `ops.js` for all board operations, `assistant.js` for the AI assistant, `app.js` for the user interface). Progress is tracked in `PLAN.md`.
 - Card templates are in `./card_template.json`.
-- Run the app: `uv run detective-whiteboard` (options `--host`, `--port`; `--host 0.0.0.0` for LAN access). The assistant needs `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in `./.env`.
+- Run the app in development: `uv run detective-whiteboard` (options `--host`, `--port`; `--host 0.0.0.0` for LAN access).
+- Run it in containers (app and MongoDB in one Podman pod): `podman build -t detective-whiteboard .`, then `podman kube play deploy/pod.yaml`; stop with `podman kube down deploy/pod.yaml`. The image is built from the same code (`Containerfile`); development and the pod share `./data/mongo` but must not run at the same time. The assistant needs `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in `./.env`.
 - Add a dependency: `uv add <package>` (dev-only: `uv add --dev <package>`)
 - No test framework or linter. Check JavaScript syntax with `node --check` on the `.js` files in `src/detective_whiteboard/static/`, and test manually in the browser.
 
@@ -70,7 +71,7 @@ Not planned: undo.
 
 ### Backend Storage
 
-- MongoDB runs in a Podman container that the app starts and stops itself; its files are in `./data/mongo`. Database `detective_whiteboard` has `users`, `sessions`, `projects`, `app_state`, `whiteboards`, `cards` and `links` (see `README.md`).
+- MongoDB runs in a Podman container that the app starts and stops itself in development, or next to the app in the pod (`deploy/pod.yaml`); its files are in `./data/mongo`. Database `detective_whiteboard` has `users`, `sessions`, `projects`, `app_state`, `whiteboards`, `cards` and `links` (see `README.md`).
 - Planned: sharing projects between users (`projects.members`) and MongoDB authentication.
 
 ## General Rules
