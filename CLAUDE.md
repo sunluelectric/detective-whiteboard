@@ -38,6 +38,7 @@ Whiteboard storage:
 - Whiteboards belong to projects. A sidebar lists the projects with their whiteboards; the user creates, renames and deletes projects (with their whiteboards), and creates, opens, renames and deletes whiteboards in them. Project names are unique, whiteboard names unique within a project.
 - Creating a whiteboard stores it at once. The user can save the open one as a copy under a new name, in the same or another project.
 - The last opened whiteboard is kept per user and opens on startup.
+- The search box searches the open whiteboard by default; a switch extends it to the whole project, with a list of the matches. Clicking a match opens its whiteboard and moves the view to it.
 - Import uploads a JSON file from the user's computer into a project as a new whiteboard under the name inside it; if the name is taken there the user chooses to overwrite or rename. Export downloads the open whiteboard as a JSON file. Neither counts as saving.
 
 Whiteboard and card management:

@@ -123,6 +123,7 @@ The API refers to projects and whiteboards by ID, so a rename never breaks a req
 - `POST /api/projects` with `{"name"}`: creates a project, returns `{"id"}`; 409 if the name is taken.
 - `POST /api/projects/<id>/rename` with `{"name"}`; `DELETE /api/projects/<id>` deletes it with its whiteboards, cards and links in one transaction.
 - `POST /api/projects/<id>/boards`: creates a whiteboard from its JSON, returns `{"id"}`; 409 if the name is taken in the project. With `?overwrite=true` a whiteboard of that name is replaced instead (Import).
+- `GET /api/projects/<id>/contents`: `{"boards": {id: {"cards", "links"}}}`, what the project search needs of every whiteboard; pictures, positions and chats are left out.
 - `GET /api/boards/<id>`: the whiteboard JSON. `PUT /api/boards/<id>`: saves it; the name in the body is ignored, and a deleted whiteboard is not brought back (404). `DELETE /api/boards/<id>` deletes it.
 - `POST /api/boards/<id>/rename` with `{"name"}`; 409 if the name is taken in the project.
 - `PUT /api/last` with `{"board"}`: sets the last whiteboard. Deleting a whiteboard clears it where it was the last one.
@@ -244,11 +245,12 @@ A whiteboard is imported and exported as one self-contained JSON file named `<wh
 - A search box sits in the top right corner of the whiteboard. Its button minimizes it to a small "Search" button and restores it. The link panel appears below it.
 - Wildcards: `*` matches any run of characters and `?` matches one character. All other characters are literal. Wildcard matching is case-insensitive and matches anywhere in the text.
 - Four tabs choose what is searched:
-  - Global: one keyword, matched against card names, the `<Tag>: <Content>` text of properties and link messages.
+  - All: one keyword, matched against card names, the `<Tag>: <Content>` text of properties and link messages.
   - Card: one keyword, matched against card names only.
-  - Link: one keyword, matched against link messages only. Links without a message never match. Global, Card and Link share the keyword field.
+  - Link: one keyword, matched against link messages only. Links without a message never match. All, Card and Link share the keyword field.
   - Property: a Tag field and a Content field. A property matches when its tag equals the Tag field, ignoring case and without wildcards, and its content matches the Content field with wildcards. An empty Content field matches every property with that tag. Nothing is highlighted until a tag is entered.
 - Matching cards and properties are highlighted in light yellow. A matching property inside a matching card uses a stronger yellow. A matching link gets a yellow band along the line and a yellow box behind its message. The number of matches is shown next to the tabs, also while the box is minimized.
+- Search in: Whiteboard (the default) or Project, the open whiteboard's project. Project lists the matches under the search box, grouped by whiteboard with a count, and the number of matches covers the whole project. Clicking a match opens its whiteboard and centers the view on it. The browser runs the same search on every whiteboard: the open one as it is on screen, the others as saved, loaded again when a search field gets the focus and when another whiteboard opens. The assistant only searches the open whiteboard.
 - Highlights update as the board changes. The search is a view setting and is not saved in the file.
 
 ### Assistant

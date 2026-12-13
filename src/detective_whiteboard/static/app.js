@@ -24,6 +24,10 @@ let pictureCardId = null;
 let searchMode = "global"; // one of ops.SEARCH_MODES
 let searchQuery = null; // argument for ops.search, or null when the search fields are empty
 let found = null; // { cards: Set, properties: Set, links: Set } of IDs from the last search
+let searchScope = "board"; // or "project", which also lists the matches in the project's other whiteboards
+let projectBoards = null; // { whiteboard ID: { cards, links } } of the project as saved, for searching it
+let projectError = null; // why projectBoards could not be loaded
+let projectMatches = null; // [{ id, name, matches: [{ label, target }] }] from the last project search
 let chatBoard = null; // the board the assistant is working on, or null
 let chatError = null;
 let edits = 0; // user edits, so the assistant can tell whether the user changed the board during a turn
@@ -272,6 +276,7 @@ function openBoard(newBoard, id, project, keepView = false) {
   clearTimeout(saveTimer);
   board = newBoard;
   boardId = id;
+  if (project !== projectId) projectBoards = null;
   projectId = project;
   expanded.add(project);
   dirty = false;
@@ -281,6 +286,7 @@ function openBoard(newBoard, id, project, keepView = false) {
   linkSource = null;
   selected.clear();
   send("PUT", "/api/last", { board: id }).catch(() => {});
+  loadProjectBoards();
   if (!keepView) {
     // An opened board starts with its top-left card in view.
     const cards = newBoard.cards;
@@ -298,6 +304,7 @@ function closeBoard() {
   board = null;
   boardId = null;
   projectId = null;
+  projectBoards = null;
   dirty = false;
   saveError = null;
   chatError = null;
@@ -1077,10 +1084,12 @@ function updateSearch() {
 
 // Runs the search on the current board, so highlights follow every change.
 function runSearch() {
+  projectMatches = null;
   if (!board || !searchQuery) {
     found = null;
     return;
   }
+  if (searchScope === "project" && projectBoards) projectMatches = searchProject();
   const result = ops.search(board, searchQuery);
   found = {
     cards: new Set(result.cards),
@@ -1089,12 +1098,88 @@ function runSearch() {
   };
 }
 
+// The matches in every whiteboard of the project, in the order of the sidebar. The open one is searched as it
+// is on screen. A target is { card, property } or { link }.
+function searchProject() {
+  return findProject(projectId).boards.flatMap(({ id, name }) => {
+    const data = id === boardId ? board : projectBoards[id];
+    if (!data) return [];
+    const result = ops.search(data, searchQuery);
+    const matches = [
+      ...result.cards.map((card) => ({ label: ops.getCard(data, card).name, target: { card } })),
+      ...result.properties.map((target) => {
+        const { tag, content } = ops.getProperty(data, target.card, target.property);
+        return { label: `${ops.getCard(data, target.card).name} - ${tag}: ${content}`, target };
+      }),
+      ...result.links.map((link) => ({ label: `Link: "${ops.getLink(data, link).message}"`, target: { link } })),
+    ];
+    return matches.length ? [{ id, name, matches }] : [];
+  });
+}
+
+// Loaded again when another whiteboard opens and when the user turns to the search box, since the other
+// whiteboards may have changed. Queued, so it comes after a save on its way.
+async function loadProjectBoards() {
+  if (searchScope !== "project" || !board) return;
+  const id = projectId;
+  try {
+    const { boards } = await send("GET", `${projectUrl(id)}/contents`);
+    if (id !== projectId) return;
+    projectBoards = boards;
+    projectError = null;
+  } catch (err) {
+    projectBoards = null;
+    projectError = `Could not load the project's whiteboards: ${err.message}`;
+  }
+  render();
+}
+
+// Opens the whiteboard of a match and moves the view to it.
+async function showMatch(id, target) {
+  await openSaved(projectId, id);
+  if (id !== boardId) return;
+  const link = target.link && board.links.find((l) => l.id === target.link);
+  const rects = (link ? [link.source, link.target] : [target]).map((end) => endpointRect(end)?.rect);
+  if (!rects.every(Boolean)) return; // deleted since the search
+  const middle = (axis) => rects.reduce((sum, rect) => sum + rect[axis], 0) / rects.length;
+  setView(middle("cx") - viewport.clientWidth / 2 / zoom, middle("cy") - viewport.clientHeight / 2 / zoom);
+}
+
+function renderSearchResults() {
+  const list = $("search-results");
+  list.hidden = searchScope !== "project" || !found;
+  const rows = (projectMatches ?? []).flatMap(({ id, name, matches }) => [
+    el("div", { class: "result-board", title: name }, `${name} (${matches.length})`),
+    ...matches.map(({ label, target }) => el("div", { class: "result", title: label, onclick: () => showMatch(id, target) }, label)),
+  ]);
+  if (!rows.length) rows.push(el("div", { class: "result-none" }, projectMatches ? "No matches in this project" : (projectError ?? "Searching...")));
+  list.replaceChildren(...rows);
+}
+
 function renderSearchCount() {
-  const count = found ? found.cards.size + found.properties.size + found.links.size : 0;
+  const count = projectMatches
+    ? projectMatches.reduce((sum, { matches }) => sum + matches.length, 0)
+    : found
+      ? found.cards.size + found.properties.size + found.links.size
+      : 0;
   $("search-count").textContent = !found ? "" : count === 0 ? "No matches" : `${count} match${count === 1 ? "" : "es"}`;
 }
 
-for (const id of ["search-input", "search-tag", "search-content"]) $(id).addEventListener("input", updateSearch);
+for (const id of ["search-input", "search-tag", "search-content"]) {
+  $(id).addEventListener("input", updateSearch);
+  $(id).addEventListener("focus", loadProjectBoards);
+}
+
+for (const button of $("search-scope").querySelectorAll("button")) {
+  button.addEventListener("click", () => {
+    searchScope = button.dataset.scope;
+    for (const other of $("search-scope").querySelectorAll("button")) other.classList.toggle("active", other === button);
+    render();
+    const input = $(searchMode === "property" ? "search-tag" : "search-input");
+    if (document.activeElement === input) loadProjectBoards();
+    else input.focus(); // loads them too
+  });
+}
 
 for (const tab of $("search-tabs").children) {
   tab.addEventListener("click", () => {
@@ -1250,6 +1335,7 @@ function render() {
   renderLinks();
   renderLinkPanel();
   renderSearchCount();
+  renderSearchResults();
   renderChat();
 }
 

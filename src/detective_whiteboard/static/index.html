@@ -43,7 +43,7 @@
     <div id="search">
       <div class="search-head">
         <span id="search-tabs">
-          <button data-mode="global" class="active">Global</button>
+          <button data-mode="global" class="active" title="Card names, properties and link messages">All</button>
           <button data-mode="card">Card</button>
           <button data-mode="property">Property</button>
           <button data-mode="link">Link</button>
@@ -56,6 +56,12 @@
         <input id="search-tag" type="search" placeholder="Tag (exact)" autocomplete="off" data-needs-board hidden>
         <input id="search-content" type="search" placeholder="Content (* and ? wildcards)" autocomplete="off" data-needs-board hidden>
       </div>
+      <div id="search-scope">
+        <span>Search in</span>
+        <button data-scope="board" class="active" data-needs-board>Whiteboard</button>
+        <button data-scope="project" data-needs-board>Project</button>
+      </div>
+      <div id="search-results" hidden></div>
     </div>
     <div id="link-panel" hidden>
       <div class="row"><span>Color</span><span id="link-colors"></span></div>

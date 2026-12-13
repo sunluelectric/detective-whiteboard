@@ -315,3 +315,20 @@ Branch `users-and-container`. The app and MongoDB run as two containers in one P
 - [x] `deploy/pod.yaml` for `podman kube play`: containers `app` and `mongo`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB is reachable inside the pod only. `.env` and `card_template.json` are mounted read-only, `data/mongo` for the database. The app container runs unconfined by SELinux (`spc_t`) so the two files need no relabeling; Podman relabels `data/mongo` for MongoDB. An `emptyDir` takes the image's `/data/configdb` volume, so none is left behind.
 - [x] `uv run` refuses to start while another container uses `data/mongo`: its `:Z` relabeling would cut the pod's MongoDB off (found in testing).
 - [x] Check the build and the pod against a test port and data folder; update `README.md` and `CLAUDE.md`.
+
+## Phase 32: Project search
+
+Branch `users-and-container`.
+
+- [x] Search box: a Whiteboard / Project switch, starting at Whiteboard. The Global tab is renamed to All.
+- [x] Server: `GET /api/projects/<id>/contents` returns the project's whiteboards with their cards and links, without pictures and chat. The browser runs `ops.search` on each, and uses the open whiteboard as it is on screen.
+- [x] Project mode lists the matches under the search box, grouped by whiteboard with a count. Clicking one opens its whiteboard and centers the view on the match.
+- [x] Check the API and the UI in headless Chrome; update `README.md` and `CLAUDE.md`.
+
+## Phase 33: Whiteboard order
+
+Branch `users-and-container`.
+
+- [ ] Storage: an `order` on whiteboards, set by `PUT /api/projects/<id>/order` `{boards: [id]}`. Whiteboards without one come first, by name, so existing data needs no conversion; new ones go to the bottom.
+- [ ] Sidebar: drag a whiteboard row up or down within its project, with a line where it will land. A click still opens it. No dragging into another project.
+- [ ] Check the API and the UI in headless Chrome; update `README.md` and `CLAUDE.md`.

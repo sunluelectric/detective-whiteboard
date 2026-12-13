@@ -149,6 +149,16 @@ class Storage:
 
         self.transaction(work)
 
+    def project_contents(self, user, project_id) -> dict:
+        """What the browser searches in each whiteboard of the project: {"boards": {id: {"cards", "links"}}}."""
+        self.project(user, project_id)
+        boards = {b["_id"]: {"cards": [], "links": []} for b in self.db.whiteboards.find({"project_id": project_id}, {"_id": 1})}
+        query = {"whiteboard_id": {"$in": list(boards)}}
+        for kind, fields in (("cards", ["name", "properties"]), ("links", ["source", "target", "message"])):
+            for item in self.db[kind].find(query, {"_id": 0, "whiteboard_id": 1, "id": 1, **dict.fromkeys(fields, 1)}).sort("order"):
+                boards[item.pop("whiteboard_id")][kind].append(item)
+        return {"boards": boards}
+
     # ---------- Whiteboards ----------
 
     def read(self, user, board_id) -> dict:
