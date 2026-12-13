@@ -10,7 +10,7 @@ This project is jointly developed by human developer and vibe coding agent.
 
 ## Current State and Commands
 
-- First version implemented as described in `README.md`: `src/detective_whiteboard/__init__.py` (static server, `/api/chat` proxy to OpenAI), `container.py` (MongoDB in a Podman container, data in `./data/mongo`) and `storage.py` (whiteboards in MongoDB) and `src/detective_whiteboard/static/` (`index.html`, `style.css`, `ops.js` for all board operations, `assistant.js` for the AI assistant, `app.js` for the user interface). Progress is tracked in `PLAN.md`.
+- First version implemented as described in `README.md`: `src/detective_whiteboard/__init__.py` (static server, `/api/chat` proxy to OpenAI), `container.py` (MongoDB in a Podman container, data in `./data/mongo`) and `storage.py` (users, sessions and whiteboards in MongoDB) and `src/detective_whiteboard/static/` (`index.html`, `style.css`, `ops.js` for all board operations, `assistant.js` for the AI assistant, `app.js` for the user interface). Progress is tracked in `PLAN.md`.
 - Card templates are in `./card_template.json`.
 - Run the app: `uv run detective-whiteboard` (options `--host`, `--port`; `--host 0.0.0.0` for LAN access). The assistant needs `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in `./.env`.
 - Add a dependency: `uv add <package>` (dev-only: `uv add --dev <package>`)
@@ -31,7 +31,8 @@ The application has a browser-based graphical user interface with the following 
 Whiteboard storage:
 
 - It has a create button that allows the user to create a new whiteboard. When the user creates a new whiteboard, they must give a name to the whiteboard.
-- The server manages the whiteboards in MongoDB, for a single user without login. A whiteboard name must not contain `/ \ : * ? " < > |`, since Export uses it as the file name. A whiteboard is stored and exported with all its information, including the cards created, the properties of the cards, the links, and the locations of the cards.
+- Users sign up and log in with a user name and password (hashed in MongoDB); each user sees only their own projects. All users share the server's OpenAI key.
+- The server manages the whiteboards in MongoDB. A whiteboard name must not contain `/ \ : * ? " < > |`, since Export uses it as the file name. A whiteboard is stored and exported with all its information, including the cards created, the properties of the cards, the links, and the locations of the cards.
 - Changes to the open whiteboard are saved automatically, about one second after the last change and when the user switches whiteboards or leaves the page. There is no save button; the toolbar shows the save status.
 - Whiteboards belong to projects. A sidebar lists the projects with their whiteboards; the user creates, renames and deletes projects (with their whiteboards), and creates, opens, renames and deletes whiteboards in them. Project names are unique, whiteboard names unique within a project.
 - Creating a whiteboard stores it at once. The user can save the open one as a copy under a new name, in the same or another project.
@@ -69,8 +70,8 @@ Not planned: undo.
 
 ### Backend Storage
 
-- MongoDB runs in a Podman container that the app starts and stops itself; its files are in `./data/mongo`. Database `detective_whiteboard` has `users`, `projects`, `app_state`, `whiteboards`, `cards` and `links` (see `README.md`).
-- Planned: users who log in with a username and password and share projects. The storage is laid out for them; for now there is one hard-coded user, `default-user`. MongoDB authentication comes with the users.
+- MongoDB runs in a Podman container that the app starts and stops itself; its files are in `./data/mongo`. Database `detective_whiteboard` has `users`, `sessions`, `projects`, `app_state`, `whiteboards`, `cards` and `links` (see `README.md`).
+- Planned: sharing projects between users (`projects.members`) and MongoDB authentication.
 
 ## General Rules
 

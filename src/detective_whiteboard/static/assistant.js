@@ -2,7 +2,7 @@
 
 // The AI assistant: tools over ops, the system prompt, and the chat loop. It does not touch the page.
 // The chat is stored in board.chat as Responses API input items, so it is saved with the whiteboard.
-// The server at /api/chat adds the API key and forwards each request to OpenAI.
+// The server at /api/chat adds the API key and forwards each request to OpenAI; hooks.post sends it.
 const assistant = (() => {
   const MAX_STEPS = 20;
 
@@ -231,19 +231,13 @@ const assistant = (() => {
     ].join("\n");
   }
 
-  async function complete(board, model, templates) {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model,
-        instructions: systemPrompt(board, templates),
-        input: board.chat.filter((item) => item.type !== "notice"),
-        tools: TOOL_SCHEMAS,
-      }),
+  async function complete(board, hooks, templates) {
+    const data = await hooks.post("/api/chat", {
+      model: hooks.model,
+      instructions: systemPrompt(board, templates),
+      input: board.chat.filter((item) => item.type !== "notice"),
+      tools: TOOL_SCHEMAS,
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message ?? `Request failed with status ${response.status}`);
     return data.output;
   }
 
@@ -289,7 +283,7 @@ const assistant = (() => {
       const loaded = await hooks.loadTemplates();
       hooks = { ...hooks, templates: loaded.templates };
       for (let step = 0; step < MAX_STEPS; step++) {
-        const output = await complete(board, hooks.model, loaded);
+        const output = await complete(board, hooks, loaded);
         answered = true;
         board.chat.push(...output);
         hooks.onUpdate();

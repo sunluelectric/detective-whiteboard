@@ -8,6 +8,7 @@ const LINKS_MARGIN = 20; // room around the cards for arrowheads on the links la
 const DASHES = { solid: "", dashed: "8 5", dotted: "2 4" };
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+let user = null; // { id, name } of the logged-in user
 let board = null;
 let boardId = null; // the open whiteboard's ID on the server
 let projectId = null; // the ID of its project
@@ -139,11 +140,16 @@ function queued(task) {
   return result;
 }
 
-// body is a JSON string. Throws an Error with the server's message and the HTTP status.
-async function api(method, path, body) {
+// body is a JSON string. Throws an Error with the server's message and the HTTP status. When the session has
+// ended, it asks the user to log in again and then repeats the request, unless relogin is false.
+async function api(method, path, body, relogin = true) {
   const headers = body === undefined ? {} : { "Content-Type": "application/json" };
   const response = await fetch(path, { method, headers, body });
   const data = await response.json();
+  if (response.status === 401 && relogin && user) {
+    await logIn();
+    return api(method, path, body);
+  }
   if (!response.ok) {
     throw Object.assign(new Error(data.error?.message ?? `Request failed with status ${response.status}`), {
       status: response.status,
@@ -197,6 +203,55 @@ async function leaveBoard() {
     !saveError ||
     askConfirm("Save failed", `The latest changes to "${board.name}" could not be saved: ${saveError}`, "Leave anyway")
   );
+}
+
+// ---------- Users ----------
+
+let loginPending = null;
+
+// Asks the user to log in, or sign up, until it succeeds. Requests that met an ended session all wait for the
+// same login. Logging in as another user reloads the page, since the open whiteboard is not theirs.
+function logIn() {
+  loginPending ??= askLogin().finally(() => (loginPending = null));
+  return loginPending;
+}
+
+async function askLogin() {
+  let message = user ? "Your session has ended. Log in again to keep working." : "";
+  const name = Object.assign(textInput(user?.name ?? ""), { autocomplete: "username" });
+  const password = el("input", { type: "password", required: true, autocomplete: "current-password" });
+  for (;;) {
+    const choice = await showDialog({
+      title: "Detective Whiteboard",
+      message,
+      body: [el("label", {}, "User name"), name, el("label", {}, "Password"), password],
+      ok: "Log in",
+      alt: "Sign up",
+      cancel: null,
+    });
+    if (choice === null) continue;
+    const path = choice === "alt" ? "/api/signup" : "/api/login";
+    try {
+      const me = await api("POST", path, JSON.stringify({ name: name.value.trim(), password: password.value }), false);
+      if (user && me.id !== user.id) {
+        dirty = false;
+        location.reload();
+        return new Promise(() => {});
+      }
+      user = me;
+      renderToolbar();
+      return;
+    } catch (err) {
+      message = err.message;
+    }
+  }
+}
+
+async function logOut() {
+  if (!(await leaveBoard())) return;
+  await send("POST", "/api/logout", {});
+  dirty = false;
+  location.reload();
 }
 
 // ---------- Projects and whiteboards ----------
@@ -400,8 +455,15 @@ async function deleteWhiteboard(id, name) {
   await refreshProjects();
 }
 
-// On startup the last opened whiteboard opens again.
+// On startup the user logs in, unless the browser has a session, and the last opened whiteboard opens again.
 async function startUp() {
+  try {
+    user = await api("GET", "/api/me", undefined, false);
+  } catch (err) {
+    if (err.status !== 401) throw err;
+    await logIn();
+  }
+  loadModels();
   const { last } = await refreshProjects();
   if (last) openBoard(ops.loadBoard(await api("GET", boardUrl(last.board))), last.board, last.project);
 }
@@ -722,7 +784,7 @@ async function addCard() {
 // The card templates from card_template.json, read again every time: { templates: { name: [tag] }, error }.
 async function loadTemplates() {
   try {
-    return await (await fetch("/api/templates")).json();
+    return await api("GET", "/api/templates");
   } catch (err) {
     return { templates: {}, error: `Could not load the card templates: ${err.message}` };
   }
@@ -1078,6 +1140,7 @@ async function sendChat() {
       renameBoard: renameOnServer,
       stale: () => board !== turnBoard || edits !== start,
       model: $("chat-model").value,
+      post: (path, body) => api("POST", path, JSON.stringify(body)),
       loadTemplates,
     });
   } catch (err) {
@@ -1142,13 +1205,12 @@ function renderChat() {
 // Fills the model dropdown from the server; if that fails it stays hidden and the server's default is used.
 async function loadModels() {
   try {
-    const { models, default: chosen } = await (await fetch("/api/models")).json();
+    const { models, default: chosen } = await api("GET", "/api/models");
     $("chat-model").replaceChildren(...models.map((model) => el("option", { value: model }, model)));
     $("chat-model").value = chosen;
   } catch {}
 }
 
-loadModels();
 
 $("chat-toggle").addEventListener("click", () => {
   const collapsed = $("chat").classList.toggle("collapsed");
@@ -1200,7 +1262,11 @@ function renderToolbar() {
   $("save-status").classList.toggle("failed", failed);
   $("status").textContent = linkSource ? "Click a card or property to link to (Esc to cancel)" : "";
   $("empty-hint").hidden = !!board;
-  $("empty-hint").textContent = projects.length
+  $("user-name").textContent = user?.name ?? "";
+  $("btn-logout").hidden = !user;
+  $("empty-hint").textContent = !user
+    ? ""
+    : projects.length
     ? "Open a whiteboard in the sidebar, or create one with + on a project."
     : "Create a project with + in the sidebar to begin.";
   document.body.classList.toggle("linking", !!linkSource);
@@ -1406,6 +1472,7 @@ $("link-delete").addEventListener("click", () => {
 // ---------- Toolbar ----------
 
 $("btn-add-card").addEventListener("click", addCard);
+$("btn-logout").addEventListener("click", logOut);
 $("btn-zoom-in").addEventListener("click", () => setZoom(zoom + 0.1));
 $("btn-zoom-out").addEventListener("click", () => setZoom(zoom - 0.1));
 $("btn-zoom-reset").addEventListener("click", () => setZoom(1));

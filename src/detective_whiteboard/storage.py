@@ -1,19 +1,27 @@
 """Projects and whiteboards in MongoDB, database detective_whiteboard.
 
-users {_id, name}: for now only the default user, until there are logins.
+users {_id, name, name_key, password_hash, created}: name_key is the lowercased name, so names are unique
+ignoring case. Passwords are stored only as scrypt hashes.
+sessions {_id: random token, user, expires}: a logged-in browser; MongoDB deletes expired ones.
 projects {_id, name, owner, members}: a user sees the projects they own or are a member of.
 app_state {_id: user, last_whiteboard}: each user's last opened whiteboard.
 whiteboards {_id, project_id, name, version, chat}; its cards and links are documents in cards and links
 with its whiteboard_id, the ID the browser gave them and their order.
 """
 
+import hashlib
+import hmac
+import re
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from pymongo import ASCENDING, MongoClient, ReplaceOne
 from pymongo.errors import DuplicateKeyError
 
 DATABASE = "detective_whiteboard"
-DEFAULT_USER = "default-user"
+SESSION_DAYS = 30
+SCRYPT = {"n": 2**14, "r": 8, "p": 1}
 FORBIDDEN = '/\\:*?"<>|'
 
 
@@ -34,45 +42,80 @@ class Storage:
             collection.create_index([("whiteboard_id", ASCENDING), ("id", ASCENDING)], unique=True)
         self.db.links.create_index([("whiteboard_id", ASCENDING), ("source.card", ASCENDING)])
         self.db.links.create_index([("whiteboard_id", ASCENDING), ("target.card", ASCENDING)])
-        self.db.users.update_one({"_id": DEFAULT_USER}, {"$setOnInsert": {"name": DEFAULT_USER}}, upsert=True)
+        self.db.users.create_index("name_key", unique=True)
+        self.db.sessions.create_index("expires", expireAfterSeconds=0)
 
-    # Until there are logins, every request comes from the default user.
-    def current_user(self) -> str:
-        return DEFAULT_USER
+    # ---------- Users and sessions ----------
 
-    def visible(self) -> dict:
-        """The query for the projects the current user can open."""
-        user = self.current_user()
+    def sign_up(self, name, password) -> str:
+        name = check_user_name(name)
+        if not isinstance(password, str) or len(password) < 8:
+            raise StorageError(400, "A password must have at least 8 characters.")
+        user_id = new_id()
+        try:
+            self.db.users.insert_one(
+                {"_id": user_id, "name": name, "name_key": name.lower(), "password_hash": hash_password(password), "created": now()}
+            )
+        except DuplicateKeyError:
+            raise StorageError(409, f'The user name "{name}" is taken.')
+        return user_id
+
+    def log_in(self, name, password) -> str:
+        """The user's ID; the same error for an unknown name and a wrong password."""
+        user = self.db.users.find_one({"name_key": str(name).lower()})
+        if not user or not isinstance(password, str) or not check_password(password, user["password_hash"]):
+            raise StorageError(401, "Wrong user name or password.")
+        return user["_id"]
+
+    def start_session(self, user_id) -> str:
+        token = secrets.token_urlsafe(32)
+        self.db.sessions.insert_one({"_id": token, "user": user_id, "expires": now() + timedelta(days=SESSION_DAYS)})
+        return token
+
+    def session_user(self, token) -> dict | None:
+        """{"id", "name"} of the user logged in with the session token, or None."""
+        session = token and self.db.sessions.find_one({"_id": token, "expires": {"$gt": now()}})
+        user = session and self.db.users.find_one({"_id": session["user"]}, {"name": 1})
+        return {"id": user["_id"], "name": user["name"]} if user else None
+
+    def end_session(self, token) -> None:
+        self.db.sessions.delete_one({"_id": token})
+
+    # ---------- Access ----------
+
+    @staticmethod
+    def visible(user) -> dict:
+        """The query for the projects the user can open."""
         return {"$or": [{"owner": user}, {"members": user}]}
 
     def transaction(self, work):
         with self.client.start_session() as session:
             return session.with_transaction(work)
 
-    def project(self, project_id, session=None) -> dict:
-        found = self.db.projects.find_one({"_id": project_id, **self.visible()}, session=session)
+    def project(self, user, project_id, session=None) -> dict:
+        found = self.db.projects.find_one({"_id": project_id, **self.visible(user)}, session=session)
         if not found:
             raise StorageError(404, "This project does not exist (any more).")
         return found
 
-    def whiteboard(self, board_id, session=None) -> dict:
+    def whiteboard(self, user, board_id, session=None) -> dict:
         found = self.db.whiteboards.find_one({"_id": board_id}, session=session)
         if not found:
             raise StorageError(404, "This whiteboard does not exist (any more).")
-        self.project(found["project_id"], session)
+        self.project(user, found["project_id"], session)
         return found
 
     # ---------- Projects ----------
 
-    def list(self) -> dict:
+    def list(self, user) -> dict:
         """Every project of the user with its whiteboards, both sorted by name, and the last whiteboard."""
-        projects = list(self.db.projects.find(self.visible(), {"name": 1}))
+        projects = list(self.db.projects.find(self.visible(user), {"name": 1}))
         boards = self.db.whiteboards.find({"project_id": {"$in": [p["_id"] for p in projects]}}, {"name": 1, "project_id": 1})
         by_project = {p["_id"]: [] for p in projects}
         for board in boards:
             by_project[board["project_id"]].append({"id": board["_id"], "name": board["name"]})
         by_name = lambda item: item["name"].lower()
-        state = self.db.app_state.find_one({"_id": self.current_user()}) or {}
+        state = self.db.app_state.find_one({"_id": user}) or {}
         last = self.db.whiteboards.find_one({"_id": state.get("last_whiteboard"), "project_id": {"$in": list(by_project)}})
         return {
             "projects": sorted(
@@ -82,24 +125,24 @@ class Storage:
             "last": {"project": last["project_id"], "board": last["_id"]} if last else None,
         }
 
-    def create_project(self, name) -> str:
+    def create_project(self, user, name) -> str:
         project_id = new_id()
         try:
-            self.db.projects.insert_one({"_id": project_id, "name": check_name(name), "owner": self.current_user(), "members": []})
+            self.db.projects.insert_one({"_id": project_id, "name": check_name(name), "owner": user, "members": []})
         except DuplicateKeyError:
             raise StorageError(409, f'A project named "{name}" already exists.')
         return project_id
 
-    def rename_project(self, project_id, name) -> None:
-        self.project(project_id)
+    def rename_project(self, user, project_id, name) -> None:
+        self.project(user, project_id)
         try:
             self.db.projects.update_one({"_id": project_id}, {"$set": {"name": check_name(name)}})
         except DuplicateKeyError:
             raise StorageError(409, f'A project named "{name}" already exists.')
 
-    def delete_project(self, project_id) -> None:
+    def delete_project(self, user, project_id) -> None:
         def work(session):
-            self.project(project_id, session)
+            self.project(user, project_id, session)
             board_ids = [b["_id"] for b in self.db.whiteboards.find({"project_id": project_id}, {"_id": 1}, session=session)]
             self.delete_contents(board_ids, session)
             self.db.projects.delete_one({"_id": project_id}, session=session)
@@ -108,8 +151,8 @@ class Storage:
 
     # ---------- Whiteboards ----------
 
-    def read(self, board_id) -> dict:
-        board = self.whiteboard(board_id)
+    def read(self, user, board_id) -> dict:
+        board = self.whiteboard(user, board_id)
         hidden = {"_id": 0, "whiteboard_id": 0, "order": 0}
         return {
             "version": board.get("version", 1),
@@ -119,12 +162,12 @@ class Storage:
             "chat": board.get("chat", []),
         }
 
-    def create(self, project_id, data: dict, overwrite: bool) -> str:
+    def create(self, user, project_id, data: dict, overwrite: bool) -> str:
         """A new whiteboard in the project from its JSON. With overwrite, one with the same name is replaced."""
         name = check_name(data.get("name"))
 
         def work(session):
-            self.project(project_id, session)
+            self.project(user, project_id, session)
             existing = self.db.whiteboards.find_one({"project_id": project_id, "name": name}, session=session)
             if existing and not overwrite:
                 raise StorageError(409, f'A whiteboard named "{name}" already exists in this project.')
@@ -137,11 +180,11 @@ class Storage:
 
         return self.transaction(work)
 
-    def save(self, board_id, data: dict) -> None:
+    def save(self, user, board_id, data: dict) -> None:
         """Replaces the cards, links and chat. The name changes only through rename."""
 
         def work(session):
-            self.whiteboard(board_id, session)
+            self.whiteboard(user, board_id, session)
             self.db.whiteboards.update_one({"_id": board_id}, {"$set": contents(data)}, session=session)
             self.write_items(board_id, data, session)
 
@@ -159,16 +202,16 @@ class Storage:
                     session=session,
                 )
 
-    def rename(self, board_id, name) -> None:
-        self.whiteboard(board_id)
+    def rename(self, user, board_id, name) -> None:
+        self.whiteboard(user, board_id)
         try:
             self.db.whiteboards.update_one({"_id": board_id}, {"$set": {"name": check_name(name)}})
         except DuplicateKeyError:
             raise StorageError(409, f'A whiteboard named "{name}" already exists in this project.')
 
-    def delete(self, board_id) -> None:
+    def delete(self, user, board_id) -> None:
         def work(session):
-            self.whiteboard(board_id, session)
+            self.whiteboard(user, board_id, session)
             self.delete_contents([board_id], session)
 
         self.transaction(work)
@@ -181,10 +224,10 @@ class Storage:
         self.db.whiteboards.delete_many({"_id": {"$in": board_ids}}, session=session)
         self.db.app_state.update_many({"last_whiteboard": {"$in": board_ids}}, {"$unset": {"last_whiteboard": ""}}, session=session)
 
-    def set_last(self, board_id) -> None:
+    def set_last(self, user, board_id) -> None:
         if board_id:
-            self.whiteboard(board_id)
-        self.db.app_state.update_one({"_id": self.current_user()}, {"$set": {"last_whiteboard": board_id}}, upsert=True)
+            self.whiteboard(user, board_id)
+        self.db.app_state.update_one({"_id": user}, {"$set": {"last_whiteboard": board_id}}, upsert=True)
 
 
 def contents(data: dict) -> dict:
@@ -193,6 +236,28 @@ def contents(data: dict) -> dict:
 
 def new_id() -> str:
     return uuid.uuid4().hex
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, **SCRYPT)
+    return f"scrypt${SCRYPT['n']}${SCRYPT['r']}${SCRYPT['p']}${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    _, n, r, p, salt, digest = stored.split("$")
+    actual = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p))
+    return hmac.compare_digest(actual, bytes.fromhex(digest))
+
+
+def check_user_name(name) -> str:
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{3,32}", name):
+        raise StorageError(400, "A user name has 3 to 32 letters, digits or _ - .")
+    return name
 
 
 def check_name(name) -> str:

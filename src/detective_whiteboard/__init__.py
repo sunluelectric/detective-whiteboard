@@ -1,4 +1,5 @@
 import argparse
+import http.cookies
 import http.server
 import json
 import os
@@ -18,7 +19,7 @@ from dotenv import find_dotenv, load_dotenv
 from pymongo.errors import PyMongoError
 
 from .container import ContainerError, MongoContainer
-from .storage import Storage, StorageError
+from .storage import SESSION_DAYS, Storage, StorageError
 
 STATIC_DIR = Path(__file__).parent / "static"
 OPENAI_URL = "https://api.openai.com/v1/responses"
@@ -32,6 +33,7 @@ MONGO_DIR = Path.cwd() / "data" / "mongo"
 DEFAULT_DB_PORT = 27018
 # Python from python.org has no CA certificates of its own until its installer script is run.
 SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
+COOKIE = "session"
 
 
 def lan_address() -> str:
@@ -126,21 +128,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
-    def send_json(self, status: int, reply: dict) -> None:
+    def send_json(self, status: int, reply: dict, session: str | None = None) -> None:
+        """session sets the session cookie; an empty string removes it."""
         data = json.dumps(reply).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        if session is not None:
+            age = SESSION_DAYS * 86400 if session else 0
+            self.send_header("Set-Cookie", f"{COOKIE}={session}; Max-Age={age}; Path=/; HttpOnly; SameSite=Lax")
         self.end_headers()
         self.wfile.write(data)
 
     def do_GET(self):
-        path = urllib.parse.urlsplit(self.path).path
-        if path == "/api/models":
-            self.send_json(200, models())
-        elif path == "/api/templates":
-            self.send_json(200, templates())
-        elif path.startswith("/api/"):
+        if urllib.parse.urlsplit(self.path).path.startswith("/api/"):
             self.handle_api("GET")
         else:
             super().do_GET()
@@ -183,26 +184,49 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except PyMongoError as err:
             self.send_json(500, error(f"Storage failed: {err}"))
 
-    def route(self, method: str, path: str, body: dict | None) -> tuple[int, dict]:
-        if method == "POST" and path == "/api/chat":
+    def session_token(self) -> str | None:
+        morsel = http.cookies.SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        return morsel.value if morsel else None
+
+    def route(self, method: str, path: str, body: dict | None) -> tuple:
+        """The reply as (status, data), or (status, data, session cookie) for logging in and out."""
+        url = urllib.parse.urlsplit(path)
+        storage = self.storage
+        token = self.session_token()
+        if method == "POST" and url.path in ("/api/signup", "/api/login"):
+            name, password = body.get("name"), body.get("password")
+            user = storage.sign_up(name, password) if url.path == "/api/signup" else storage.log_in(name, password)
+            token = storage.start_session(user)
+            return 200, storage.session_user(token), token
+        if method == "POST" and url.path == "/api/logout":
+            if token:
+                storage.end_session(token)
+            return 200, {"ok": True}, ""
+        current = storage.session_user(token)
+        if not current:
+            return 401, error("Please log in.")
+        user = current["id"]
+        if method == "GET" and url.path == "/api/me":
+            return 200, current
+        if method == "POST" and url.path == "/api/chat":
             if not {"instructions", "input", "tools"} <= body.keys():
                 return 400, error("The request needs instructions, input and tools.")
             return chat(body)
-        url = urllib.parse.urlsplit(path)
         query = urllib.parse.parse_qs(url.query)
-        storage = self.storage
         # (method, path pattern, handler): the handler gets the IDs in the path and returns the reply.
         routes = [
-            ("GET", r"/api/projects", lambda: storage.list()),
-            ("POST", r"/api/projects", lambda: {"id": storage.create_project(body.get("name"))}),
-            ("POST", r"/api/projects/(\w+)/rename", lambda p: storage.rename_project(p, body.get("name"))),
-            ("DELETE", r"/api/projects/(\w+)", lambda p: storage.delete_project(p)),
-            ("POST", r"/api/projects/(\w+)/boards", lambda p: {"id": storage.create(p, body, query.get("overwrite") == ["true"])}),
-            ("GET", r"/api/boards/(\w+)", lambda b: storage.read(b)),
-            ("PUT", r"/api/boards/(\w+)", lambda b: storage.save(b, body)),
-            ("DELETE", r"/api/boards/(\w+)", lambda b: storage.delete(b)),
-            ("POST", r"/api/boards/(\w+)/rename", lambda b: storage.rename(b, body.get("name"))),
-            ("PUT", r"/api/last", lambda: storage.set_last(body.get("board"))),
+            ("GET", r"/api/models", lambda: models()),
+            ("GET", r"/api/templates", lambda: templates()),
+            ("GET", r"/api/projects", lambda: storage.list(user)),
+            ("POST", r"/api/projects", lambda: {"id": storage.create_project(user, body.get("name"))}),
+            ("POST", r"/api/projects/(\w+)/rename", lambda p: storage.rename_project(user, p, body.get("name"))),
+            ("DELETE", r"/api/projects/(\w+)", lambda p: storage.delete_project(user, p)),
+            ("POST", r"/api/projects/(\w+)/boards", lambda p: {"id": storage.create(user, p, body, query.get("overwrite") == ["true"])}),
+            ("GET", r"/api/boards/(\w+)", lambda b: storage.read(user, b)),
+            ("PUT", r"/api/boards/(\w+)", lambda b: storage.save(user, b, body)),
+            ("DELETE", r"/api/boards/(\w+)", lambda b: storage.delete(user, b)),
+            ("POST", r"/api/boards/(\w+)/rename", lambda b: storage.rename(user, b, body.get("name"))),
+            ("PUT", r"/api/last", lambda: storage.set_last(user, body.get("board"))),
         ]
         for route_method, pattern, handler in routes:
             match = re.fullmatch(pattern, url.path)

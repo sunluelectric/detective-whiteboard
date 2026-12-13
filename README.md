@@ -23,13 +23,13 @@ Options:
 
 - `--port N` sets the port (default 8000).
 - `--db-port N` sets the local port of MongoDB (default 27018, so it does not clash with a MongoDB installed on the machine).
-- `--host 0.0.0.0` allows access from other machines on the LAN at `http://<server IP>:<port>/`. The port may need to be opened in the firewall (for example `sudo firewall-cmd --add-port=8000/tcp`). There is no authentication, and anyone who can reach the server can read, change and delete every whiteboard and use the assistant with your API key. Other web pages open in the browser cannot: the API only accepts changes as JSON requests whose `Origin`, when sent, matches the server. Browsers only offer the save dialog on `localhost` or HTTPS, so on a LAN address Export downloads the file instead.
+- `--host 0.0.0.0` allows access from other machines on the LAN at `http://<server IP>:<port>/`. The port may need to be opened in the firewall (for example `sudo firewall-cmd --add-port=8000/tcp`). Anyone who can reach the server can sign up and use the assistant with your API key. There is no HTTPS, so passwords cross the network unencrypted. Other web pages open in the browser cannot: the API only accepts changes as JSON requests whose `Origin`, when sent, matches the server. Browsers only offer the save dialog on `localhost` or HTTPS, so on a LAN address Export downloads the file instead.
 
 ## Architecture
 
 The application is a single-page web app served by a minimal Python server.
 
-- Backend: `src/detective_whiteboard/__init__.py`, with `container.py` (the MongoDB container) and `storage.py` (whiteboards in MongoDB). `main()` loads `.env` (`python-dotenv`), starts MongoDB, serves the `static/` directory (on `127.0.0.1` by default, with `Cache-Control: no-cache` so the browser picks up updated files) using the standard library `http.server` and opens the browser. `GET /api/models` returns the selectable models and the default. `GET /api/templates` reads `card_template.json` (see Card Templates) on every request and returns `{"templates": {...}}`, with an `error` and no templates when the file is broken. `POST /api/chat` forwards `instructions`, `input` and `tools` to the OpenAI Responses API with the API key added, using the requested `model` (which must be in the list) or the default, so the key never reaches the browser. It accepts only `Content-Type: application/json` and rejects requests whose `Origin` does not match the `Host`, so other web pages cannot use the key. OpenAI's certificate is checked against the CA bundle from `certifi`, since Python from python.org has none of its own. It sets `store: false`, so nothing is kept at OpenAI, and asks for encrypted reasoning, which the browser sends back with the next request. Errors come back as `{"error": {"message": ...}}`. The storage endpoints are listed under Storage.
+- Backend: `src/detective_whiteboard/__init__.py`, with `container.py` (the MongoDB container) and `storage.py` (whiteboards in MongoDB). `main()` loads `.env` (`python-dotenv`), starts MongoDB, serves the `static/` directory (on `127.0.0.1` by default, with `Cache-Control: no-cache` so the browser picks up updated files) using the standard library `http.server` and opens the browser. Every API request except signing up and logging in needs a logged-in user (see Users). `GET /api/models` returns the selectable models and the default. `GET /api/templates` reads `card_template.json` (see Card Templates) on every request and returns `{"templates": {...}}`, with an `error` and no templates when the file is broken. `POST /api/chat` forwards `instructions`, `input` and `tools` to the OpenAI Responses API with the API key added, using the requested `model` (which must be in the list) or the default, so the key never reaches the browser. It accepts only `Content-Type: application/json` and rejects requests whose `Origin` does not match the `Host`, so other web pages cannot use the key. OpenAI's certificate is checked against the CA bundle from `certifi`, since Python from python.org has none of its own. It sets `store: false`, so nothing is kept at OpenAI, and asks for encrypted reasoning, which the browser sends back with the next request. Errors come back as `{"error": {"message": ...}}`. The storage endpoints are listed under Storage.
 - Frontend: `src/detective_whiteboard/static/` with `index.html`, `style.css`, `ops.js`, `assistant.js` and `app.js`. Plain HTML, CSS and JavaScript, with no framework or build step.
 
 The server stores the whiteboards (see Storage). The open whiteboard is held in the browser, which sends it to the server after every change; the browser also runs the assistant's chat loop and its tools. A future database backend would change the storage functions in the server without changing the data model or the API.
@@ -44,7 +44,7 @@ The server stores the whiteboards (see Storage). The open whiteboard is held in 
   - Links: `addLink(board, source, target, {color, style, direction, message})`, `updateLink(board, linkId, {color, style, direction, message})`, `deleteLink(board, linkId)`. An endpoint is `{card}` or `{card, property}`. A color is a name from `ops.COLORS` or `#rrggbb`. Deleting a card or property also deletes its links.
   - Search: `search(board, {mode, keyword, tag, content})` returns `{cards: [cardId], properties: [{card, property}], links: [linkId]}`.
 - Assistant (`assistant.js`): one tool per operation (except creating, loading, pictures and chat), a system prompt with the current board (pictures left out), and `assistant.send(board, text, hooks)`, which calls `/api/chat` and runs tool calls until the model answers in text. A tool error is returned to the model as `{"error": ...}`. Every tool except `search` changes the board and is blocked once `hooks.stale()` reports that the user changed the board during the turn. It does not touch the page; `hooks` let the user interface redraw, confirm deletes, place new cards, rename the whiteboard on the server and report user edits.
-- User interface (`app.js`): dialogs, storage requests, import and export, dragging, zoom and rendering. Every user action makes its change through `ops` and then calls `changed()`, which schedules a save and calls `render()`.
+- User interface (`app.js`): login, dialogs, storage requests, import and export, dragging, zoom and rendering. Every user action makes its change through `ops` and then calls `changed()`, which schedules a save and calls `render()`.
 - Rendering: `render()` rebuilds the board from `board`. Cards are absolutely positioned `div` elements inside a board content element, which sits in a viewport without scrollbars. Links are drawn on an SVG layer inside the same content element, so cards and links share one coordinate system. The board has no edges: card positions may be negative, and the SVG layer is sized to cover the cards.
 - View: `view` is the board point at the top left of the viewport. One CSS transform on the content element, `translate(-view * zoom) scale(zoom)`, pans and zooms cards and links together, and the background dot grid is shifted and scaled to match. Pointer distances are divided by `zoom` to convert them to board coordinates.
 - Dragging: the card header is the drag handle. Pointer events update the card's `x` and `y` (of every selected card when the dragged card is selected), and links are redrawn while the cards move.
@@ -65,6 +65,18 @@ The committed file has Person, Organization, Place, Vehicle, Object, Event and D
 
 The file is read again every time a card is created and at the start of each assistant turn, so edits apply without a restart. Without the file there are no templates. The assistant sees the templates in its system prompt, and its `add_card` tool takes `template`, `contents` (content by tag; other fields stay empty) and `skip` (tags to leave out).
 
+## Users
+
+Anyone who reaches the app can sign up with a user name and a password, and then sees only their own projects and whiteboards. All users share the server's OpenAI key.
+
+- A user name has 3 to 32 letters, digits or `_ - .`, and is unique ignoring case; logging in ignores case too. A password has at least 8 characters.
+- Passwords are stored only as scrypt hashes (`hashlib.scrypt`, a random salt per user). A failed login says "Wrong user name or password." whether or not the name exists.
+- Logging in or signing up starts a session: a random token in the `sessions` collection and in an `HttpOnly`, `SameSite=Lax` cookie. A session lasts 30 days; MongoDB deletes expired ones.
+- `POST /api/signup` and `POST /api/login` with `{"name", "password"}` return `{"id", "name"}` and set the cookie; `POST /api/logout` ends the session; `GET /api/me` returns the logged-in user. Any other API request without a session gets 401.
+- On startup without a session, a dialog asks for the user name and password, with Log in and Sign up. The toolbar shows the user name and Log out, which saves the open whiteboard first.
+- If the session ends while the app is open, the next request asks to log in again and is then repeated, so the open whiteboard and its pending save are kept. Logging in as another user reloads the page.
+- Not yet: sharing projects, changing passwords, deleting accounts, MongoDB authentication and HTTPS.
+
 ## Storage
 
 The whiteboards are stored in MongoDB, which the app runs in a Podman container (`container.py`):
@@ -74,10 +86,11 @@ The whiteboards are stored in MongoDB, which the app runs in a Podman container 
 - MongoDB runs as a single-node replica set (`rs0`, set up on the first start), which it needs for transactions. The client connects with `directConnection=true`.
 - To back up the data, stop the app and copy `data/mongo`, or export the whiteboards.
 
-Database `detective_whiteboard` (`storage.py`). It is laid out for users, who are not in the app yet: for now every request comes from the user `default-user`, created on start, and `Storage.current_user()` is the only place that says so. A user sees the projects they own or are a member of. A new database has no projects.
+Database `detective_whiteboard` (`storage.py`, the only code that talks to the database). The storage functions take the logged-in user's ID. A user sees the projects they own or are a member of (members are not used yet). A new database has no users and no projects.
 
-- `users`: `{_id, name}`.
-- `projects`: `{_id, name, owner, members}`, unique by owner and name; sharing will add user IDs to `members`.
+- `users`: `{_id, name, name_key, password_hash, created}`, unique by `name_key`, the lowercased name.
+- `sessions`: `{_id: token, user, expires}`, with a TTL index on `expires`.
+- `projects`: `{_id, name, owner, members}`, unique by owner and name, so two users may have projects of the same name; sharing will add user IDs to `members`.
 - `app_state`: `{_id: user, last_whiteboard}`, the ID of each user's last opened whiteboard.
 - `whiteboards`: `{_id, project_id, name, version, chat}`, unique by project and name.
 - `cards`: the cards of the file format plus `whiteboard_id` and `order` (their position in the list), unique by whiteboard and card ID.

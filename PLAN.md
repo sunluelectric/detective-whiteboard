@@ -300,11 +300,11 @@ Branch `users-and-container`.
 
 Branch `users-and-container`. Users sign up and log in; each sees only their own projects. No sharing yet. All users share the server's OpenAI key. The existing data is cleared by hand (`data/mongo`), so there is no migration and no `default-user`.
 
-- [ ] Storage: `users` `{_id, name, name_key, password_hash, created}`, unique by `name_key` (the lowercased name). Passwords hashed with `hashlib.scrypt` and a random salt per user. `sessions` `{_id: random token, user, expires}` with a TTL index; a session lasts 30 days.
-- [ ] Storage methods take the user as a parameter instead of `current_user()`.
-- [ ] Server: `POST /api/signup` and `POST /api/login` `{name, password}` set an `HttpOnly`, `SameSite=Lax` session cookie; `POST /api/logout`; `GET /api/me`. Every other API request (chat included) needs a session, otherwise 401. Open sign-up. Names 3 to 32 letters, digits, `_ - .`; passwords at least 8 characters. A failed login does not say whether the name exists.
-- [ ] Browser: a login screen (Log in, Sign up) covers the app until the user is logged in. The toolbar shows the user name and Log out. A 401 later (expired session) asks to log in again and keeps the open board, whose save is retried.
-- [ ] Check the API with a short script and the UI in headless Chrome against a test port and data folder; update `README.md` and `CLAUDE.md`.
+- [x] Storage: `users` `{_id, name, name_key, password_hash, created}`, unique by `name_key` (the lowercased name). Passwords hashed with `hashlib.scrypt` and a random salt per user. `sessions` `{_id: random token, user, expires}` with a TTL index; a session lasts 30 days.
+- [x] Storage methods take the user as a parameter instead of `current_user()`.
+- [x] Server: `POST /api/signup` and `POST /api/login` `{name, password}` set an `HttpOnly`, `SameSite=Lax` session cookie; `POST /api/logout`; `GET /api/me`. Every other API request (chat included) needs a session, otherwise 401. Open sign-up. Names 3 to 32 letters, digits, `_ - .`; passwords at least 8 characters. A failed login does not say whether the name exists.
+- [x] Browser: a login screen (Log in, Sign up) covers the app until the user is logged in. The toolbar shows the user name and Log out. A 401 later (expired session) asks to log in again and keeps the open board, whose save is retried.
+- [x] Check the API with a short script and the UI in headless Chrome against a test port and data folder; update `README.md` and `CLAUDE.md`.
 
 ## Phase 31: App in a container
 
