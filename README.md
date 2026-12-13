@@ -56,11 +56,12 @@ The server stores the whiteboards (see Storage). The open whiteboard is held in 
 
 ```json
 {
-  "Person": ["Age", "Career"],
-  "Place": ["Location"],
-  "Object": ["Owner"]
+  "Person": ["Given Name", "Family Name", "Gender", "Date of Birth", "Nationality", "Occupation", "Address", "Description", "URI"],
+  "Place": ["Type", "Address", "City", "Country", "Owner", "Description", "URI"]
 }
 ```
+
+The committed file has Person, Organization, Place, Vehicle, Object, Event and Document. Every template ends with Description and URI, a place for a future link to, for example, a node in a graph.
 
 The file is read again every time a card is created and at the start of each assistant turn, so edits apply without a restart. Without the file there are no templates. The assistant sees the templates in its system prompt, and its `add_card` tool takes `template`, `contents` (content by tag; other fields stay empty) and `skip` (tags to leave out).
 

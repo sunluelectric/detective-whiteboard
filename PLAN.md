@@ -288,3 +288,29 @@ Branch `mongodb-storage`. Every project and whiteboard action sits on its own si
 - [x] Project row unchanged: new whiteboard, import, rename, delete. No Save As or Export for projects.
 - [x] Toolbar: Save As, Rename, Delete and Export removed.
 - [x] Check in headless Chrome; update `README.md`.
+
+## Phase 29: Richer card templates
+
+Branch `users-and-container`.
+
+- [x] `card_template.json`: Person, Organization, Place, Vehicle, Object, Event and Document. Every template ends with Description and URI (for a future link to, for example, a node in a graph).
+- [x] Update the example in `README.md`.
+
+## Phase 30: User login
+
+Branch `users-and-container`. Users sign up and log in; each sees only their own projects. No sharing yet. All users share the server's OpenAI key. The existing data is cleared by hand (`data/mongo`), so there is no migration and no `default-user`.
+
+- [ ] Storage: `users` `{_id, name, name_key, password_hash, created}`, unique by `name_key` (the lowercased name). Passwords hashed with `hashlib.scrypt` and a random salt per user. `sessions` `{_id: random token, user, expires}` with a TTL index; a session lasts 30 days.
+- [ ] Storage methods take the user as a parameter instead of `current_user()`.
+- [ ] Server: `POST /api/signup` and `POST /api/login` `{name, password}` set an `HttpOnly`, `SameSite=Lax` session cookie; `POST /api/logout`; `GET /api/me`. Every other API request (chat included) needs a session, otherwise 401. Open sign-up. Names 3 to 32 letters, digits, `_ - .`; passwords at least 8 characters. A failed login does not say whether the name exists.
+- [ ] Browser: a login screen (Log in, Sign up) covers the app until the user is logged in. The toolbar shows the user name and Log out. A 401 later (expired session) asks to log in again and keeps the open board, whose save is retried.
+- [ ] Check the API with a short script and the UI in headless Chrome against a test port and data folder; update `README.md` and `CLAUDE.md`.
+
+## Phase 31: App in a container
+
+Branch `users-and-container`. The app and MongoDB run as two containers in one Podman pod. `uv run detective-whiteboard` stays for development; both use `data/mongo`, and MongoDB's lock keeps them from running at the same time.
+
+- [ ] Options `--mongo-url` (or `MONGO_URL`): connect to that MongoDB instead of starting one; `--no-browser`. The replica set setup is shared by both modes.
+- [ ] `Containerfile`: `python:3.12-slim` with `uv`; installs from `pyproject.toml` and `uv.lock` (`uv sync --locked --no-dev`) and the code in `src/`.
+- [ ] `deploy/pod.yaml` for `podman kube play`: containers `app` and `mongo`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB is reachable inside the pod only. `.env` and `card_template.json` are mounted read-only, `data/mongo` for the database.
+- [ ] Check the build and the pod against a test port and data folder; update `README.md` and `CLAUDE.md`.

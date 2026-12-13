@@ -1,5 +1,9 @@
 {
-  "Person": ["Age", "Career"],
-  "Place": ["Location"],
-  "Object": ["Owner"]
+  "Person": ["Given Name", "Family Name", "Gender", "Date of Birth", "Nationality", "Occupation", "Address", "Description", "URI"],
+  "Organization": ["Type", "Industry", "Address", "Leader", "Description", "URI"],
+  "Place": ["Type", "Address", "City", "Country", "Owner", "Description", "URI"],
+  "Vehicle": ["Make", "Color", "Plate", "Owner", "Description", "URI"],
+  "Object": ["Type", "Make", "Owner", "Place", "Description", "URI"],
+  "Event": ["Time", "Place", "Participants", "Description", "URI"],
+  "Document": ["Type", "Author", "Date", "Summary", "Description", "URI"]
 }
