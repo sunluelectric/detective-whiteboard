@@ -42,7 +42,13 @@ podman kube play deploy/pod.yaml
 podman kube down deploy/pod.yaml
 ```
 
-Then open `http://127.0.0.1:8000/`. After a change to the code or `card_template.json`, build again and restart the pod.
+Then open `http://127.0.0.1:8000/`. To open it from other machines on the LAN at `http://<server IP>:8000/`, start it with
+
+```
+podman kube play --publish 0.0.0.0:8000:8000 deploy/pod.yaml
+```
+
+The notes on `--host 0.0.0.0` above (firewall, open sign-up, no HTTPS) apply here too. After a change to the code or `card_template.json`, build again and restart the pod.
 
 Publish a version to Docker Hub: raise it with `uv version <version>`, commit, then
 
@@ -66,7 +72,7 @@ podman kube play pod.yaml
 
 - The image has the code and dependency versions of development (`pyproject.toml`, `uv.lock`, `src/`) and `card_template.json`. It never has `.env`, which is mounted read-only when the pod starts; an empty one is created if there is none.
 - `pod.yaml` uses the image on the machine if there is one and downloads it otherwise.
-- The containers share `localhost`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB cannot be reached from outside the pod. To change the port or allow LAN access, edit `hostPort` and `hostIP`. The app's own startup message shows the port and address inside the container.
+- The containers share `localhost`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB cannot be reached from outside the pod. `--publish <address>:<port>:8000` changes the address and port for one start, `hostIP` and `hostPort` in `pod.yaml` for good. The app's own startup message shows the port and address inside the container.
 - `.env` and `data/mongo` are in the folder `podman kube play` runs in. From the project folder, that is the database of development. Both containers run as the user (`keep-id`), so the files stay the user's. Podman relabels both for SELinux.
 - Development and the pod must not run at the same time on `data/mongo`. `uv run` refuses to start while another container uses the folder; started the other way round, the pod's MongoDB cannot lock the folder and keeps restarting.
 
