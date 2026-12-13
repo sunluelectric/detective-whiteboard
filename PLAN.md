@@ -1,11 +1,11 @@
 # Plan
 
-Development phases for the first version. The design is in `README.md`. Each phase ends with a manual check in the browser (`uv run detective-whiteboard`).
+Development phases. The design is in `README.md`. Each phase ends with a manual check in the browser (`uv run detective-whiteboard`).
 
 ## Tooling
 
-- Backend uses the standard library plus `python-dotenv` and `certifi`; frontend is plain HTML, CSS and JavaScript.
-- Testing is manual in the browser, plus `node --check src/detective_whiteboard/static/app.js` as a syntax check when Node is available. No test framework for now.
+- Backend uses the standard library plus `python-dotenv`, `certifi` and `pymongo`, with MongoDB in Podman; frontend is plain HTML, CSS and JavaScript.
+- Testing is manual in the browser, plus `node --check` on the `.js` files in `src/detective_whiteboard/static/` as a syntax check when Node is available. No test framework for now.
 
 ## Phase 1: Server and page skeleton
 
@@ -303,7 +303,7 @@ Branch `users-and-container`. Users sign up and log in; each sees only their own
 - [x] Storage: `users` `{_id, name, name_key, password_hash, created}`, unique by `name_key` (the lowercased name). Passwords hashed with `hashlib.scrypt` and a random salt per user. `sessions` `{_id: random token, user, expires}` with a TTL index; a session lasts 30 days.
 - [x] Storage methods take the user as a parameter instead of `current_user()`.
 - [x] Server: `POST /api/signup` and `POST /api/login` `{name, password}` set an `HttpOnly`, `SameSite=Lax` session cookie; `POST /api/logout`; `GET /api/me`. Every other API request (chat included) needs a session, otherwise 401. Open sign-up. Names 3 to 32 letters, digits, `_ - .`; passwords at least 8 characters. A failed login does not say whether the name exists.
-- [x] Browser: a login screen (Log in, Sign up) covers the app until the user is logged in. The toolbar shows the user name and Log out. A 401 later (expired session) asks to log in again and keeps the open board, whose save is retried.
+- [x] Browser: a login dialog (Log in, Sign up) covers the app until the user is logged in. The toolbar shows the user name and Log out. A 401 later (expired session) asks to log in again and keeps the open board, whose save is retried.
 - [x] Check the API with a short script and the UI in headless Chrome against a test port and data folder; update `README.md` and `CLAUDE.md`.
 
 ## Phase 31: App in a container

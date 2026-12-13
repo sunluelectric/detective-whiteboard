@@ -1,12 +1,13 @@
-"""Projects and whiteboards in MongoDB, database detective_whiteboard.
+"""Users, projects and whiteboards in MongoDB, database detective_whiteboard.
 
 users {_id, name, name_key, password_hash, created}: name_key is the lowercased name, so names are unique
 ignoring case. Passwords are stored only as scrypt hashes.
 sessions {_id: random token, user, expires}: a logged-in browser; MongoDB deletes expired ones.
 projects {_id, name, owner, members}: a user sees the projects they own or are a member of.
 app_state {_id: user, last_whiteboard}: each user's last opened whiteboard.
-whiteboards {_id, project_id, name, order, version, chat}: order is the place in the project's list; its cards and links are documents in cards and links
-with its whiteboard_id, the ID the browser gave them and their order.
+whiteboards {_id, project_id, name, order, version, chat}: order is the place in the project's list. Its
+cards and links are documents in cards and links with its whiteboard_id, the ID the browser gave them and their
+order.
 """
 
 import hashlib

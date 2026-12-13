@@ -10,10 +10,11 @@ This project is jointly developed by human developer and vibe coding agent.
 
 ## Current State and Commands
 
-- First version implemented as described in `README.md`: `src/detective_whiteboard/__init__.py` (static server, `/api/chat` proxy to OpenAI), `container.py` (MongoDB in a Podman container, data in `./data/mongo`) and `storage.py` (users, sessions and whiteboards in MongoDB) and `src/detective_whiteboard/static/` (`index.html`, `style.css`, `ops.js` for all board operations, `assistant.js` for the AI assistant, `app.js` for the user interface). Progress is tracked in `PLAN.md`.
+- Implemented as described in `README.md`: `src/detective_whiteboard/__init__.py` (static server, `/api/chat` proxy to OpenAI), `container.py` (MongoDB in a Podman container, data in `./data/mongo`) and `storage.py` (users, sessions and whiteboards in MongoDB) and `src/detective_whiteboard/static/` (`index.html`, `style.css`, `ops.js` for all board operations, `assistant.js` for the AI assistant, `app.js` for the user interface). Progress is tracked in `PLAN.md`.
 - Card templates are in `./card_template.json`.
 - Run the app in development: `uv run detective-whiteboard` (options `--host`, `--port`; `--host 0.0.0.0` for LAN access).
-- Run it in containers (app and MongoDB in one Podman pod): `podman build -t detective-whiteboard .`, then `podman kube play deploy/pod.yaml`; stop with `podman kube down deploy/pod.yaml`. The image is built from the same code (`Containerfile`); development and the pod share `./data/mongo` but must not run at the same time. The assistant needs `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in `./.env`.
+- Run it in containers (app and MongoDB in one Podman pod): `podman build -t detective-whiteboard .`, then `podman kube play deploy/pod.yaml`; stop with `podman kube down deploy/pod.yaml`. The image is built from the same code (`Containerfile`); development and the pod share `./data/mongo` but must not run at the same time.
+- The assistant needs `OPENAI_API_KEY` (and optionally `OPENAI_MODEL`) in `./.env`, in both setups.
 - Add a dependency: `uv add <package>` (dev-only: `uv add --dev <package>`)
 - No test framework or linter. Check JavaScript syntax with `node --check` on the `.js` files in `src/detective_whiteboard/static/`, and test manually in the browser.
 
@@ -35,7 +36,7 @@ Whiteboard storage:
 - Users sign up and log in with a user name and password (hashed in MongoDB); each user sees only their own projects. All users share the server's OpenAI key.
 - The server manages the whiteboards in MongoDB. A whiteboard name must not contain `/ \ : * ? " < > |`, since Export uses it as the file name. A whiteboard is stored and exported with all its information, including the cards created, the properties of the cards, the links, and the locations of the cards.
 - Changes to the open whiteboard are saved automatically, about one second after the last change and when the user switches whiteboards or leaves the page. There is no save button; the toolbar shows the save status.
-- Whiteboards belong to projects. A sidebar lists the projects with their whiteboards; the user creates, renames and deletes projects (with their whiteboards), and creates, opens, renames and deletes whiteboards in them. Project names are unique, whiteboard names unique within a project.
+- Whiteboards belong to projects. A sidebar lists the projects with their whiteboards; the user creates, renames and deletes projects (with their whiteboards), and creates, opens, renames and deletes whiteboards in them. Project names are unique per user, whiteboard names unique within a project.
 - The user changes the order of the whiteboards in a project by dragging them in the sidebar; new ones go to the bottom.
 - Creating a whiteboard stores it at once. The user can save the open one as a copy under a new name, in the same or another project.
 - The last opened whiteboard is kept per user and opens on startup.
