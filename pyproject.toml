@@ -1,6 +1,6 @@
 [project]
 name = "detective-whiteboard"
-version = "0.1.0"
+version = "0.1.1"
 description = "A browser-based detective whiteboard for linking cards, pictures and notes"
 readme = "README.md"
 authors = [

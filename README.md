@@ -29,18 +29,45 @@ Options:
 
 ### Container setup
 
-`uv run detective-whiteboard` is for development. The app can also run in a container next to MongoDB, both in one Podman pod (`deploy/pod.yaml`). From the project folder:
+`uv run detective-whiteboard` is for development. The app can also run in a container next to MongoDB, both in one Podman pod:
+
+- `Containerfile` is the recipe for the app's image. `.containerignore` keeps `.env`, `data/`, `.venv/` and `.git/` out of the build.
+- `deploy/pod.yaml` starts the app and MongoDB together. The app's image is `docker.io/sunluelectric/detective-whiteboard` (private); MongoDB's is the official one.
+
+Run it on this machine, from the project folder:
 
 ```
-podman build -t detective-whiteboard .
+podman build -t docker.io/sunluelectric/detective-whiteboard:latest .
 podman kube play deploy/pod.yaml
 podman kube down deploy/pod.yaml
 ```
 
-- `Containerfile` installs the app from `pyproject.toml`, `uv.lock` and `src/` with `uv sync --locked --no-dev`, so the image runs the same code and dependency versions as development. Rebuild the image after a code change; `.containerignore` keeps `data/`, `.env`, `.venv/` and `.git/` out of it.
-- The pod has the containers `app` and `mongo`, which share `localhost`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB cannot be reached from outside the pod. To change the port or allow LAN access, edit `hostPort` and `hostIP`. The app's own startup message shows the port inside the container.
-- The paths in `deploy/pod.yaml` are relative to the folder `podman kube play` runs in. `.env` and `card_template.json` are mounted read-only into the app, which reads them as in development (an empty `.env` is created if there is none). The database is in `data/mongo`, the same folder as in development. Both containers run as the user (`keep-id`), so the files stay the user's.
-- SELinux: Podman relabels `data/mongo` for the `mongo` container. The `app` container runs unconfined by SELinux (`spc_t`), like the app under `uv run`, so `.env` and `card_template.json` keep their labels.
+Then open `http://127.0.0.1:8000/`. After a change to the code or `card_template.json`, build again and restart the pod.
+
+Publish a version to Docker Hub: raise it with `uv version <version>`, commit, then
+
+```
+podman login docker.io -u sunluelectric
+podman build -t docker.io/sunluelectric/detective-whiteboard:<version> -t docker.io/sunluelectric/detective-whiteboard:latest .
+podman push docker.io/sunluelectric/detective-whiteboard:<version>
+podman push docker.io/sunluelectric/detective-whiteboard:latest
+```
+
+The password is a Docker Hub access token with Repo Read & Write. Always write `docker.io/`: unlike Docker, Podman does not assume Docker Hub. Do not push a version number twice.
+
+Run it on another machine (x86-64, with Podman): copy `deploy/pod.yaml` into an empty folder, add a `.env` with the OpenAI key, and run there
+
+```
+podman login docker.io -u sunluelectric
+podman kube play pod.yaml
+```
+
+`podman pull docker.io/sunluelectric/detective-whiteboard:latest` and a restart of the pod update it.
+
+- The image has the code and dependency versions of development (`pyproject.toml`, `uv.lock`, `src/`) and `card_template.json`. It never has `.env`, which is mounted read-only when the pod starts; an empty one is created if there is none.
+- `pod.yaml` uses the image on the machine if there is one and downloads it otherwise.
+- The containers share `localhost`. Only the app's port is published, on `127.0.0.1:8000`; MongoDB cannot be reached from outside the pod. To change the port or allow LAN access, edit `hostPort` and `hostIP`. The app's own startup message shows the port and address inside the container.
+- `.env` and `data/mongo` are in the folder `podman kube play` runs in. From the project folder, that is the database of development. Both containers run as the user (`keep-id`), so the files stay the user's. Podman relabels both for SELinux.
 - Development and the pod must not run at the same time on `data/mongo`. `uv run` refuses to start while another container uses the folder; started the other way round, the pod's MongoDB cannot lock the folder and keeps restarting.
 
 ## Architecture
@@ -81,7 +108,7 @@ The server stores the whiteboards (see Storage). The open whiteboard is held in 
 
 The committed file has Person, Organization, Place, Vehicle, Object, Event and Document. Every template ends with Description and URI, a place for a future link to, for example, a node in a graph.
 
-The file is read again every time a card is created and at the start of each assistant turn, so edits apply without a restart. Without the file there are no templates. The assistant sees the templates in its system prompt, and its `add_card` tool takes `template`, `contents` (content by tag; other fields stay empty) and `skip` (tags to leave out).
+The file is read again every time a card is created and at the start of each assistant turn, so edits apply without a restart. The container image has its own copy, so there an edit needs a new build. Without the file there are no templates. The assistant sees the templates in its system prompt, and its `add_card` tool takes `template`, `contents` (content by tag; other fields stay empty) and `skip` (tags to leave out).
 
 ## Users
 

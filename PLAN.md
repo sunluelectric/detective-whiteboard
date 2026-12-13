@@ -332,3 +332,12 @@ Branch `users-and-container`.
 - [x] Storage: an `order` on whiteboards, set by `PUT /api/projects/<id>/order` `{boards: [id]}`. Whiteboards without one come first, by name, so existing data needs no conversion; new ones go to the bottom.
 - [x] Sidebar: drag a whiteboard row up or down within its project, with a line where it will land. A click still opens it. No dragging into another project.
 - [x] Check the API and the UI in headless Chrome; update `README.md` and `CLAUDE.md`.
+
+## Phase 34: Image for a registry
+
+Branch `registry-image`. The app's image is on Docker Hub (`docker.io/sunluelectric/detective-whiteboard`, private), so another machine needs only `deploy/pod.yaml` and `.env`. The user builds and pushes it.
+
+- [x] `Containerfile`: a build stage, so neither `uv` nor its cache ends up in the image; `card_template.json` is included; a change to the README or the code does not reinstall the dependencies.
+- [x] `deploy/pod.yaml`: uses the Docker Hub name, and the local build when there is one. No mount for `card_template.json`, and no SELinux exception: Podman relabels `.env` itself.
+- [x] Version 0.1.1.
+- [x] Check the pod in an empty folder with only `pod.yaml` and `.env`; update `README.md` (with the steps to build and push) and `CLAUDE.md`.

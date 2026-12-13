@@ -1,12 +1,12 @@
-# The app and MongoDB in one pod: podman kube play deploy/pod.yaml (from the project folder, after
-# podman build -t detective-whiteboard .); stop with podman kube down deploy/pod.yaml.
-# The containers share localhost; only the app's port is published, so MongoDB is not reachable from outside.
+# The app and MongoDB in one pod. How to use it: README.md, Container setup.
+# Paths are relative to the folder `podman kube play` runs in. The containers share localhost, and only the
+# app's port is published.
 apiVersion: v1
 kind: Pod
 metadata:
   name: detective-whiteboard
   annotations:
-    # Runs both as the user, so the files in data/mongo belong to the user, as with uv run.
+    # Both run as the user, so the files in data/mongo belong to the user, as with `uv run`.
     io.podman.annotations.userns: keep-id
 spec:
   terminationGracePeriodSeconds: 30
@@ -21,12 +21,9 @@ spec:
         - name: mongo-config
           mountPath: /data/configdb
     - name: app
-      image: localhost/detective-whiteboard:latest
-      # Unconfined by SELinux, as with uv run, so it can read .env and card_template.json without relabeling
-      # them. Podman relabels data/mongo for the mongo container, which stays confined.
-      securityContext:
-        seLinuxOptions:
-          type: spc_t
+      image: docker.io/sunluelectric/detective-whiteboard:latest
+      # An image built on this machine is used as it is; otherwise it is downloaded.
+      imagePullPolicy: IfNotPresent
       ports:
         - containerPort: 8000
           hostPort: 8000
@@ -35,21 +32,14 @@ spec:
         - name: env
           mountPath: /app/.env
           readOnly: true
-        - name: templates
-          mountPath: /app/card_template.json
-          readOnly: true
   volumes:
-    - name: mongo-config
-      emptyDir: {}
     - name: mongo-data
       hostPath:
         path: ./data/mongo
         type: DirectoryOrCreate
+    - name: mongo-config
+      emptyDir: {}
     - name: env
       hostPath:
         path: ./.env
         type: FileOrCreate
-    - name: templates
-      hostPath:
-        path: ./card_template.json
-        type: File
